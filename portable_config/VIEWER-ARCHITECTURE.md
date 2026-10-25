@@ -1,0 +1,49 @@
+# Viewer maintenance
+
+## Audio mode (2026-10-26)
+
+Decoded tracks determine the mode in viewer-media.lua, independent of filename extension. Moving video wins over audio; attached cover art does not count as video. detect-image.lua publishes the native string user-data/viewer/mode and preserves loop settings when leaving audio. Read this property with get_property_native; string coercion of user-data includes JSON quotes.
+
+viewer-audio.lua owns audio-only layout, lyrics, playlist/info drawer transitions, and input routing. viewer-ui.lua and ModernZ stop rendering while audio is active. Keep audio changes inside this separate scene; shared Windows operations remain in viewer-window/native. The window-fitted flag prevents any mode from overwriting an existing manual window size.
+
+Audio modules:
+- viewer-audio-theme: bounded 96 KiB content fingerprint selects a stable blended palette. Generates one 2112x1504 dithered RGB background per file; adds it as an explicitly external album-art track below OSD. This is not a full-file MD5. Restores keepaspect and subtitle visibility outside audio; normal subtitles are hidden in audio because the scene renders lyrics. No background bitmap overlay may sit above ASS controls.
+- viewer-audio-record: cached vector grooves, fixed-pivot reversible tonearm, independent record phase.
+- viewer-audio-window.lua / .c / .dll: audio-only native WM_SIZING and minimum-size handling, fixed 66:47 client aspect and 1056x752 logical minimum. 200% is 2112x1504. Constrained to monitor work area on smaller screens. Maximized/fullscreen are unrestricted; image/video resize freely. Build with mingw64 gcc -shared -O2 -static-libgcc -o viewer-audio-window.dll viewer-audio-window.c -luser32 -lm. Native callback stays pinned for process lifetime and never calls Lua.
+- viewer-audio-playback: sequential, list repeat, single repeat, and shuffle; restores ordering on exit.
+- viewer-audio-library: bounded asynchronous ffprobe and embedded covers. No recursion, network lookup, or per-frame decoding.
+- viewer-audio-spectrum: rolling current-time ±15-second view from asynchronous 15-second FFmpeg tiles. Two decoder jobs maximum, nearby tiles prefetched and distant tiles released; closing the information panel cancels pending jobs. Draw crops cached tiles at up to 30 Hz, freezes when paused, and follows seeks. Time outside the file is blank. Frequency range uses half the analyzed sample rate (up to 24 kHz).
+- viewer-audio-art: GDI+ BGRA covers and spectrum, clipped against ASS menus/drawers; removes unused thumbnails each frame and caches unchanged surfaces. ID 46 owns one slim premultiplied progress surface so the unplayed/played tracks share precisely the same vertical bounds. Keep this surface across scene refreshes. Never remove/re-add spectrum ID 45 during a normal frame.
+- viewer-audio-info: file facts and album tags with shared selectable text.
+- viewer-audio-quality / viewer-audio-quality-view: Chinese parameter-based tier and a compact white panel rising above the quality button. Shows actual kHz, source bit depth when present, kbps, channels and codec. Missing source bit depth stays unknown, never the decoder's float format. This panel does not invoke the file-information drawer. Audio Vivid requires a matching codec.
+- viewer-audio-eq / viewer-audio-eq-view: ten-band DSP versus presentation; the labeled filter is removed outside audio. Only explicit Save persists settings.
+
+Cleanup contract: leaving audio removes overlays, bindings, native buffers, and its filter. Async results use generation guards. Minimized windows skip drawing. Empty track lists during teardown must not cause false video mode.
+
+Audio rendering: the 60 Hz timer updates playback-time-derived phase (18 degrees per media second), cover rotation, tonearm, and seek surface independently. Pause freezes phase; seeks and playback direction determine it. The scene rebuilds on interaction/layout/content changes, not time-pos notifications. Cached escaped strings and grouped vector strokes avoid repeated native text commands and hundreds of ASS events. Keep stroke polygon winding consistent with round joins. Default/hover/pressed feedback is shared, but play/pause uses a circular highlight. The speed control is text only: hovering and scrolling changes speed by 0.25x within 0.25–4x, consumes that wheel event, and leaves volume alone. No speed icon or popup. Audio speed is retained between songs; leaving audio restores the prior speed.
+
+Additional verification: test-audio-polish.py checks numeric speed scrolling, media-time phase/seek/reverse, spectrum persistence counters, per-file theme stability, and cleanup. On the isolated local test, cover uploads reached 60/s while the whole scene rendered zero times over the same steady interval. This counts updates, not a guarantee of monitor presentation FPS. Left-edge progress and circular play hover were visually checked from native screenshots.
+
+Drawer and transition corrections: information slides from the left; the playlist stays on the right. Native cover clipping follows the relevant drawer side. Tonearm ASS z=2099 must stay strictly above record z=2097; equal z caused right-click redraws to reorder them.
+
+Audio background handoff: defer on_preloaded, disable automatic video selection file-locally, generate and attach the explicit external gradient track, then continue the hook after video-add completes. The VO retains the old gradient during loading and receives the new selected gradient as its first frame. Do not reintroduce a flat ASS shield or wait until file-loaded to add the background: both caused visible transition flashes. Normalize the prepared path through library.path so relative launches reuse the preloaded track. Keep the deferred hook continuation even for stale/cancelled async jobs. File-loaded only subscribes to readiness and does not generate another background.
+
+Footer layout uses a shared 40-DIP inset. The 20-DIP speed label is centered in a hit area fitted to its measured width with equal 6-DIP padding; its right edge retains a DPI-scaled glyph-bearing correction. Place the right control group from right to left using measured artwork widths and a uniform 24-DIP gap. The 160-DIP volume popup follows its actual button anchor; its arrow tip sits 19 DIP above the button center.
+
+Hover geometry is separate from hit geometry: plain glyphs/text change color, pills change their own rounded fill, and sliders highlight only the circular thumb. A volume-shell region consumes background clicks without changing volume. feedback requires an explicit radius to paint any rectangular surface. The shared thumb painter supports light/dark surfaces and distinct hover/pressed states. Hit rectangles are half-open; resolve exactly one topmost complete-scene region and match both its name and position (names repeat for EQ rows/sliders). Menu selection uses a check mark, reserving the hover fill for one row. test-audio-feedback.py and check-audio-feedback.ps1 verify centered rates, equal spacing, popup anchoring, shape-bounded hover pixels, slider capture, and menu-boundary behavior.
+
+test-audio-handoff.py plus check-audio-handoff.ps1 deliberately hold preloading for 250 ms, capture both sides of six switches, and compare six unobstructed gradient patches in every frame against the exact old/new endpoint images. Pixel comparison found no intermediate color (maximum channel difference 0). It also checks fast superseding loads, relative paths, numeric speed/volume routing, and image/video cleanup. At 200% DPI the measured visible left/right footer margins are both 81 px for 0.25×, 1×, 1.5× and 4×.
+
+test-audio-drawers.py checks actual quality facts, panel independence, left drawer, context-menu arm order, rolling/pause/seek spectrum, cached drawing without full-scene repaint, switch-time selected tracks, and video restoration. The chirp fixture verifies different time windows; a separate 12-frame switching capture found no cover-colored background samples. Rolling spectrum uploads measured about 28/s with no overlay removals.
+
+Verification in the Codex workspace work directory: test-audio.py (formats/EQ), test-audio-contracts.py (motion/modes/drawers/search/input/cleanup), existing image/video/lifecycle regressions. Use hidden isolated mpv processes and preserve clipboard data. Do not restart the user's player.
+
+## Image, video and shared operations
+
+`scripts/` contains event handlers; `script-modules/` contains reusable policies and native operations. Image and video menus are separate lists in `viewer-menu-items.lua`; `viewer-menu.lua` only renders and navigates them. Add mode-specific menu actions in that one module.
+
+`viewer-media.lua` owns image detection and image numbering. `detect-image.lua` applies mode changes. `viewer-window.lua` owns initial sizing, maximize/restore and title dragging; `viewer-native.lua` owns Windows calls. `viewer-ui.lua` handles drawing and hit regions, with image and video drawers rendered separately. Keep file-specific actions out of shared window code.
+
+`viewer-clipboard.lua` dispatches image-pixel versus file copying; `viewer-clipboard-native.lua` owns Windows clipboard formats and memory. Selected information text takes precedence over media copying. `viewer-playlist.lua` enforces same-directory navigation. `viewer-large-image.lua` adds and removes the oversized-image filter before GPU upload. `viewer-lifecycle.lua` closes empty windows.
+
+Shared keyboard bindings live in `input.conf`; modal overrides must preserve Escape-to-quit. Image double-click toggles fullscreen; video double-click does not. Image fitting runs once per window so later manual resizing and restored sizes survive media changes. Test with isolated mpv processes, IPC and synthetic media; avoid restarting a user's open player.

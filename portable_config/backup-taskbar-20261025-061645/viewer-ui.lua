@@ -1,0 +1,446 @@
+-- Photos-like image chrome and independently auto-hiding video chrome.
+local assdraw,utils=require 'mp.assdraw',require 'mp.utils'
+local native=assert(loadfile(mp.find_config_file('script-modules/viewer-native.lua')))()
+local headers=assert(loadfile(mp.find_config_file('script-modules/viewer-metadata.lua')))()
+local ui,matte=mp.create_osd_overlay('ass-events'),mp.create_osd_overlay('ass-events')
+ui.z=2000;matte.z=100 -- letterbox fill must remain BELOW ModernZ (z=1000).
+local image_mode,dragging,bound,info=false,nil,false,false
+local mouse={x=0,y=0,hover=false}
+local metadata,original={},{}
+local volume_anchor={}
+local volume_until,chrome_until,drawer_scroll=0,0,0
+local last_keepalive=0
+local render,update_input,update_layout
+for _,p in ipairs({'cursor-autohide','window-dragging','osd-level','taskbar-progress'}) do original[p]=mp.get_property(p) end
+local BG='202020'
+local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
+local function geometry()
+    local d=mp.get_property_native('osd-dimensions') or {w=0,h=0}
+    local s=clamp(mp.get_property_number('display-hidpi-scale',1),1,4)
+    local fs=mp.get_property_native('fullscreen')
+    -- Video chrome overlays the video; only image chrome reserves canvas space.
+    return d,s,(image_mode and fs) and 0 or 48*s,48*s,(image_mode and not fs) and 36*s or 0
+end
+local function top_visible()
+    return image_mode or mp.get_time()<chrome_until or (mouse.hover and mouse.y<48*select(2,geometry()))
+end
+local function drawer()
+    if not info or not image_mode then return nil end
+    local d,s,top,bw,bottom=geometry()
+    local w=math.min(352*s,d.w*.62)
+    return {x=d.w-w+8*s,y=top+8*s,w=w-16*s,h=d.h-top-bottom-16*s,space=w,header=56*s}
+end
+local function in_box(x,y,b)
+    return b and x>=b.x and x<=b.x+b.w and y>=b.y and y<=b.y+b.h
+end
+local function in_drawer(x,y)
+    local d=drawer()
+    return d and x>=d.x-8*select(2,geometry()) and y>=d.y-8*select(2,geometry())
+end
+local function volume_box()
+    if image_mode or mp.get_time()>volume_until then return nil end
+    local d,s,top=geometry()
+    local a=volume_anchor
+    -- A narrow window may hide the OSC volume button; retain an accessible popup.
+    local cx=a.x1 and (a.x1+a.x2)/2 or 42*s
+    local base=a.y1 or d.h-38*s
+    local w,h=64*s,math.min(232*s,math.max(96*s,d.h-top-32*s))
+    local y=math.max(top+4*s,base-h-12*s)
+    return {x=clamp(cx-w/2,8*s,math.max(8*s,d.w-w-8*s)),y=y,w=w,h=h,
+        track_top=y+48*s,track_bottom=y+h-22*s}
+end
+local function on_volume_icon()
+    local a=volume_anchor
+    return not image_mode and mp.get_property_native('user-data/viewer/osc-visible',false)
+        and a.x1 and mouse.hover and mouse.x>=a.x1-8 and mouse.x<=a.x2+8
+        and mouse.y>=a.y1-8 and mouse.y<=a.y2+8
+end
+local function reset_view()
+    for _,p in ipairs({'video-zoom','video-pan-x','video-pan-y'}) do mp.set_property_number(p,0) end
+end
+local function fit_window()
+    if mp.get_property_native('fullscreen') or mp.get_property_native('window-maximized') then return end
+    local d,s,top,bw,bottom=geometry()
+    local w,h=mp.get_property_number('dwidth'),mp.get_property_number('dheight')
+    if w and h and h>0 then native.fit(w/h,math.floor((image_mode and top+bottom or 0)+.5)) end
+end
+local function toggle_info()
+    if not image_mode then return end
+    info=not info;drawer_scroll=0
+    mp.set_property_native('user-data/viewer/info-visible',info)
+    update_layout()
+end
+local function button_at(x,y)
+    local d,s,top,bw,bottom=geometry()
+    local pane=drawer()
+    if pane and x>=pane.x+pane.w-48*s and x<=pane.x+pane.w and y>=pane.y and y<pane.y+pane.header then return 5 end
+    if bottom>0 and y>=d.h-bottom and x>=d.w-bw then return 4 end
+    if not top_visible() or top==0 or y>=top or y<0 or x<d.w-3*bw or x>=d.w then return nil end
+    return math.min(3,math.floor((x-(d.w-3*bw))/bw)+1)
+end
+local function set_slider(y)
+    local b=volume_box()
+    if not b then return end
+    local maximum=mp.get_property_number('volume-max',100)
+    mp.set_property_number('volume',math.floor(clamp((b.track_bottom-y)/(b.track_bottom-b.track_top),0,1)*maximum+.5))
+    mp.set_property_native('mute',false)
+    volume_until=mp.get_time()+2
+end
+local function on_left(e)
+    -- Read the final position as well: a fast release can precede the queued
+    -- mouse-pos observer notification.
+    mouse=mp.get_property_native('mouse-pos') or mouse
+    local d,s,top,bw,bottom=geometry()
+    if e.event=='up' then
+        if dragging and dragging.volume then set_slider(mouse.y)
+        elseif dragging and dragging.x then
+            mp.set_property_number('video-pan-x',clamp(dragging.panx+(mouse.x-dragging.x)/dragging.w,-3,3))
+            mp.set_property_number('video-pan-y',clamp(dragging.pany+(mouse.y-dragging.y)/dragging.h,-3,3))
+        end
+        if dragging and dragging.button and button_at(mouse.x,mouse.y)==dragging.button then
+            local b=dragging.button
+            if b==1 then mp.set_property_native('window-minimized',true)
+            elseif b==2 then mp.commandv('cycle','window-maximized')
+            elseif b==3 then mp.commandv('quit')
+            elseif b==4 or b==5 then toggle_info() end
+        end
+        dragging=nil
+    elseif e.event=='down' then
+        local b=button_at(mouse.x,mouse.y)
+        if b then dragging={button=b}
+        elseif in_box(mouse.x,mouse.y,volume_box()) then dragging={volume=true};set_slider(mouse.y)
+        elseif mouse.y<top and top_visible() then mp.commandv('begin-vo-dragging')
+        elseif image_mode and mouse.y<d.h-bottom and not in_drawer(mouse.x,mouse.y) then
+            dragging={x=mouse.x,y=mouse.y,
+                panx=mp.get_property_number('video-pan-x',0),pany=mp.get_property_number('video-pan-y',0),
+                w=math.max(1,d.w-(d.ml or 0)-(d.mr or 0)),h=math.max(1,d.h-(d.mt or 0)-(d.mb or 0))}
+        end
+    end
+    update_input();render()
+end
+update_input=function()
+    local d,s,top,bw,bottom=geometry()
+    local modal=mp.get_property_native('user-data/mpv/console/open',false)
+    local active=not modal and (image_mode or (mouse.hover and mouse.y<top and top_visible()) or in_box(mouse.x,mouse.y,volume_box()))
+    if active and not bound then
+        mp.add_forced_key_binding('MBTN_LEFT','viewer-left',on_left,{complex=true})
+        mp.add_forced_key_binding('MBTN_LEFT_DBL','viewer-double',function()
+            local dim,scale,t,buttonwidth,b=geometry()
+            if mouse.y<t and top_visible() and not button_at(mouse.x,mouse.y) then mp.commandv('cycle','window-maximized')
+            elseif image_mode and mouse.y>=t and mouse.y<dim.h-b and not in_drawer(mouse.x,mouse.y) then reset_view() end
+        end)
+        bound=true
+    elseif not active and bound and not dragging then
+        mp.remove_key_binding('viewer-left');mp.remove_key_binding('viewer-double');bound=false
+    end
+    local canvas=not modal and image_mode and mouse.hover and mouse.y>=top and mouse.y<d.h-bottom and not in_drawer(mouse.x,mouse.y)
+    native.cursor(canvas and (dragging and dragging.x and 'grabbing' or 'grab') or 'arrow')
+end
+local function rect(a,x,y,w,h,color,alpha,r)
+    if w<=0 or h<=0 then return end
+    a:new_event();a:append(string.format('{\\an7\\pos(0,0)\\bord0\\shad0\\1c&H%s&\\1a&H%02X&}',color,alpha or 0))
+    a:draw_start()
+    if r and r>0 then
+        r=math.min(r,w/2,h/2);local k=.55228475*r
+        a:move_to(x+r,y);a:line_to(x+w-r,y)
+        a:bezier_curve(x+w-r+k,y,x+w,y+r-k,x+w,y+r)
+        a:line_to(x+w,y+h-r);a:bezier_curve(x+w,y+h-r+k,x+w-r+k,y+h,x+w-r,y+h)
+        a:line_to(x+r,y+h);a:bezier_curve(x+r-k,y+h,x,y+h-r+k,x,y+h-r)
+        a:line_to(x,y+r);a:bezier_curve(x,y+r-k,x+r-k,y,x+r,y)
+    else a:rect_cw(x,y,x+w,y+h) end
+    a:draw_stop()
+end
+local function label(a,x,y,size,value,align,font,maxw,color,clip)
+    a:new_event()
+    a:append(string.format('{\\an%d\\pos(%g,%g)\\fs%g\\fn%s\\bord0\\shad0\\1c&H%s&}',align or 5,x,y,size,font or 'Segoe UI',color or 'EEEEEE'))
+    if clip then a:append(string.format('{\\clip(%g,%g,%g,%g)}',clip.x,clip.y,clip.x+clip.w,clip.y+clip.h))
+    elseif maxw then a:append(string.format('{\\clip(%g,%g,%g,%g)}',x,y-size,x+maxw,y+size)) end
+    a:append(mp.command_native({'escape-ass',tostring(value or '')}))
+end
+local function glyph(a,x,y,size,value,color)
+    label(a,x,y,size,value,5,'Segoe MDL2 Assets',nil,color)
+end
+local function control_icon(a,x,y,size,name)
+    label(a,x,y,size,name,5,'modernz-icons')
+end
+local function chars(value)
+    local out={}
+    for c in tostring(value):gmatch('[%z\1-\127\194-\244][\128-\191]*') do out[#out+1]=c end
+    return out
+end
+local function shorten(value,n)
+    local c=chars(value)
+    return #c>n and table.concat(c,'',1,math.max(0,n-1))..'…' or value
+end
+local function textwidth(value,size)
+    local w=0
+    for _,c in ipairs(chars(value)) do w=w+(#c>1 and 1 or (c:match('[ilI1%., :|]') and .28 or .55))*size end
+    return w
+end
+local function wrap(value,width,size)
+    local lines,line={},''
+    for _,c in ipairs(chars(value)) do
+        if line~='' and textwidth(line..c,size)>width then lines[#lines+1]=line;line='' end
+        line=line..c
+    end
+    lines[#lines+1]=line
+    return lines
+end
+local function info_icon(a,x,y,h,active)
+    local r=h*.24
+    rect(a,x-r,y-r,r*2,r*2,'F5F5F5',0,r)
+    if not active then rect(a,x-r+math.max(1,h*.025),y-r+math.max(1,h*.025),r*2-math.max(2,h*.05),r*2-math.max(2,h*.05),BG,0,r) end
+    local c=active and BG or 'F5F5F5'
+    rect(a,x-h*.018,y-h*.055,h*.036,h*.20,c,0,h*.012)
+    rect(a,x-h*.023,y-h*.15,h*.046,h*.046,c,0,h*.023)
+end
+local function dimensions_icon(a,x,y,h)
+    local w=h*.286;local stroke=math.max(1,h*.02)
+    for i=0,2 do
+        local px=x-w*.75+i*w*.26;local py=y-w*.65+i*w*.22
+        rect(a,px,py,w,w*.72,'CCCCCC',0,h*.045)
+        rect(a,px+stroke,py+stroke,w-2*stroke,w*.72-2*stroke,BG,0,h*.025)
+    end
+end
+local function draw_drawer(a,p,s)
+    rect(a,p.x,p.y,p.w,p.h,'252525',0,8*s)
+    rect(a,p.x,p.y,p.w,p.header,'303030',0,8*s)
+    rect(a,p.x,p.y+p.header-8*s,p.w,8*s,'303030')
+    label(a,p.x+24*s,p.y+p.header/2,27*s,'信息',4)
+    control_icon(a,p.x+p.w-30*s,p.y+p.header/2,24*s,'window_close')
+    local pad=24*s
+    local clip={x=p.x+pad,y=p.y+p.header+8*s,w=p.w-2*pad,h=p.h-p.header-16*s}
+    local y=clip.y+12*s-drawer_scroll
+    local font=20*s
+    local function lines(text,color)
+        for _,line in ipairs(wrap(text,clip.w,font)) do
+            label(a,clip.x,y,font,line,7,nil,nil,color or 'CCCCCC',clip)
+            y=y+26*s
+        end
+    end
+    local function heading(text) lines(text,'F5F5F5');y=y+2*s end
+    heading('文件名');lines(metadata.name or '')
+    y=y+16*s
+    heading('日期和时间（修改）')
+    lines(metadata.date or '未知');if metadata.time then lines(metadata.time) end
+    y=y+16*s
+    heading('大小信息');lines(metadata.dimensions or '')
+    local details=metadata.size or ''
+    if metadata.dpi then details=details..'   '..metadata.dpi..' dpi' end
+    if metadata.bits then details=details..'   '..metadata.bits..' 位' end
+    lines(details)
+    y=y+16*s
+    heading('源和文件夹位置');lines(metadata.localfile and '此电脑' or '网络')
+    lines(metadata.path or '', 'EFC79D')
+    local content_height=y+drawer_scroll-clip.y+12*s
+    local maxscroll=math.max(0,content_height-clip.h)
+    drawer_scroll=clamp(drawer_scroll,0,maxscroll)
+    mp.set_property_native('user-data/viewer/drawer-scroll-max',maxscroll)
+    if maxscroll>0 then
+        local thumb=math.max(28*s,clip.h*clip.h/content_height)
+        rect(a,p.x+p.w-6*s,clip.y+(clip.h-thumb)*drawer_scroll/maxscroll,3*s,thumb,'727272',0,1.5*s)
+    end
+end
+render=function()
+    local d,s,top,bw,bottom=geometry()
+    if d.w<=0 or d.h<=0 then return end
+    local a,m=assdraw.ass_new(),assdraw.ass_new()
+    local reserved_top=image_mode and top or 0
+    local x1=clamp(d.ml or 0,0,d.w);local x2=clamp(d.w-(d.mr or 0),0,d.w)
+    local y1=clamp(d.mt or 0,reserved_top,d.h-bottom);local y2=clamp(d.h-(d.mb or 0),reserved_top,d.h-bottom)
+    rect(m,0,reserved_top,d.w,y1-reserved_top,BG)
+    rect(m,0,y2,d.w,d.h-bottom-y2,BG)
+    rect(m,0,y1,x1,y2-y1,BG);rect(m,x2,y1,d.w-x2,y2-y1,BG)
+    matte.res_x=d.w;matte.res_y=d.h;matte.data=m.text;matte:update()
+    local showtop=top>0 and top_visible()
+    if showtop then
+        if image_mode then rect(a,0,0,d.w,top,BG)
+        else
+            -- Fine strips give a transparent black fade without reserving space.
+            local height=top*1.8
+            for y=0,math.floor(height)-1 do rect(a,0,y,d.w,1,'000000',math.floor(65+190*(y/height)^.8)) end
+        end
+        local hover=mouse.hover and button_at(mouse.x,mouse.y)
+        if hover and hover<=3 then rect(a,d.w-(4-hover)*bw,0,bw,top,hover==3 and '2311C4' or '383838',image_mode and 0 or 80) end
+        local fs=top*.44
+        local maxchars=math.max(0,math.floor((d.w-6*bw)/(fs*.55)))
+        if maxchars>2 then label(a,d.w/2,top/2,fs,shorten(mp.get_property('filename','mpv'),maxchars)) end
+        control_icon(a,d.w-2.5*bw,top/2,24*s,'window_minimize')
+        control_icon(a,d.w-1.5*bw,top/2,24*s,mp.get_property_native('window-maximized') and 'window_unmaximize' or 'window_maximize')
+        control_icon(a,d.w-.5*bw,top/2,24*s,'window_close')
+    end
+    if bottom>0 then
+        rect(a,0,d.h-bottom,d.w,bottom,BG)
+        -- ASS font size includes ascenders/descenders: the visible Segoe UI
+        -- glyphs occupy roughly one third of the bar at this font-box ratio.
+        local y=d.h-bottom/2;local fs=bottom*.50;local x=bottom*.30
+        local available=d.w-bw-bottom*.35
+        local parts={{value=metadata.format or ''},{icon='dimensions',value=metadata.dimensions or ''},{icon='',value=metadata.size or ''}}
+        for i,part in ipairs(parts) do
+            local width=textwidth(part.value,fs)+(part.icon and bottom*.52 or 0)
+            if x+width>available then break end
+            if i>1 then rect(a,x,y-bottom*.22,math.max(1,s*.7),bottom*.44,'454545');x=x+bottom*.28 end
+            if part.icon then
+                if part.icon=='dimensions' then dimensions_icon(a,x+bottom*.2,y,bottom)
+                else glyph(a,x+bottom*.2,y,bottom/3,part.icon,'CCCCCC') end
+                x=x+bottom*.52
+            end
+            label(a,x,y,fs,part.value,4,nil,available-x,'CCCCCC')
+            x=x+textwidth(part.value,fs)+bottom*.3
+        end
+        if mouse.hover and button_at(mouse.x,mouse.y)==4 then rect(a,d.w-bw,d.h-bottom,bw,bottom,'383838') end
+        info_icon(a,d.w-bw/2,y,bottom,info)
+    end
+    local pane=drawer()
+    if pane then
+        rect(a,d.w-pane.space,top,pane.space,d.h-top-bottom,BG)
+        draw_drawer(a,pane,s)
+    end
+    local v=volume_box()
+    if v then
+        rect(a,v.x-1*s,v.y-1*s,v.w+2*s,v.h+2*s,'626262',40,12*s)
+        rect(a,v.x,v.y,v.w,v.h,'202622',18,11*s)
+        local volume=mp.get_property_number('volume',0)
+        label(a,v.x+v.w/2,v.y+25*s,21*s,string.format('%d%%',volume+.5))
+        local cx=v.x+v.w/2;local track=v.track_bottom-v.track_top
+        local fraction=clamp(volume/mp.get_property_number('volume-max',100),0,1)
+        local vy=v.track_bottom-track*fraction
+        rect(a,cx-4*s,v.track_top,8*s,track,'626862',0,4*s)
+        rect(a,cx-4*s,vy,8*s,v.track_bottom-vy,'97CE48',0,4*s)
+        rect(a,cx-6.5*s,vy-6.5*s,13*s,13*s,'FFFFFF',0,6.5*s)
+    end
+    mp.set_property_native('user-data/viewer/volume-popup',v or {})
+    mp.set_property_native('user-data/viewer/top-visible',showtop)
+    ui.res_x=d.w;ui.res_y=d.h;ui.data=a.text;ui:update()
+end
+update_layout=function()
+    if mp.get_property_native('window-maximized') and not mp.get_property_native('fullscreen') then native.fill_maximized_workarea() end
+    local d,s,top,bw,bottom=geometry();local p=drawer()
+    if d.h>0 and d.w>0 then
+        for key,v in pairs({
+            ['video-margin-ratio-top']=image_mode and math.min(.4,top/d.h) or 0,
+            ['video-margin-ratio-bottom']=math.min(.3,bottom/d.h),
+            ['video-margin-ratio-left']=0,['video-margin-ratio-right']=p and p.space/d.w or 0,
+        }) do if math.abs(mp.get_property_number(key,0)-v)>.000001 then mp.set_property_number(key,v) end end
+    end
+    update_input();render()
+end
+mp.register_script_message('zoom',function(amount)
+    if not image_mode then return end
+    local d,s,top,bw,bottom=geometry()
+    if in_drawer(mouse.x,mouse.y) then
+        local maximum=mp.get_property_number('user-data/viewer/drawer-scroll-max',0)
+        drawer_scroll=clamp(drawer_scroll-(tonumber(amount) or 0)*300*s,0,maximum);render();return
+    end
+    if mouse.hover and (mouse.y<top or mouse.y>=d.h-bottom) then return end
+    local old=mp.get_property_number('video-zoom',0)
+    local new=clamp(old+(tonumber(amount) or 0),-4,6);local factor=2^(new-old)
+    local w=d.w-(d.ml or 0)-(d.mr or 0);local h=d.h-(d.mt or 0)-(d.mb or 0)
+    if w<=0 or h<=0 then return end
+    local mx=mouse.hover and mouse.x or (d.ml or 0)+w/2
+    local my=mouse.hover and mouse.y or (d.mt or 0)+h/2
+    local px=(mp.get_property_number('video-pan-x',0)*w+((d.ml or 0)+w/2-mx)*(factor-1))/(w*factor)
+    local py=(mp.get_property_number('video-pan-y',0)*h+((d.mt or 0)+h/2-my)*(factor-1))/(h*factor)
+    mp.set_property_number('video-zoom',new)
+    mp.set_property_number('video-pan-x',clamp(px,-3,3));mp.set_property_number('video-pan-y',clamp(py,-3,3))
+end)
+mp.register_script_message('volume',function(amount)
+    if image_mode then return end
+    mp.set_property_number('volume',clamp(mp.get_property_number('volume',0)+(tonumber(amount) or 0),0,mp.get_property_number('volume-max',100)))
+    volume_until=mp.get_time()+1.8
+    mp.commandv('script-message-to','modernz','osc-show');update_input();render()
+end)
+mp.register_script_message('toggle-info',toggle_info)
+mp.register_script_message('file-mode',function(mode)
+    image_mode=mode=='image';dragging=nil;info=false;drawer_scroll=0;volume_until=0;chrome_until=mp.get_time()+2
+    reset_view()
+    mp.set_property_native('user-data/viewer/info-visible',false)
+    -- Native whole-window dragging races Lua hit-testing, especially above OSC.
+    -- The custom title bar starts dragging explicitly via begin-vo-dragging.
+    mp.set_property('window-dragging','no')
+    mp.set_property('osd-level',image_mode and '0' or original['osd-level'])
+    mp.set_property('taskbar-progress',image_mode and 'no' or original['taskbar-progress'])
+    mp.set_property('cursor-autohide',image_mode and 'no' or original['cursor-autohide'])
+    local path=mp.get_property('path','')
+    if not path:match('^%a[%w+.-]*://') and not path:match('^%a:[/\\]') and not path:match('^[/\\]') then path=utils.join_path(mp.get_property('working-directory',''),path) end
+    local file=utils.file_info(path)
+    local bytes=file and file.size or mp.get_property_number('file-size',0)
+    local size=bytes>=1048576 and string.format('%.1f MB',bytes/1048576)
+        or (bytes>=1024 and string.format('%.1f KB',bytes/1024) or tostring(bytes)..' B')
+    metadata=image_mode and headers.read(path) or {}
+    metadata.format=(path:match('%.([^./\\]+)$') or mp.get_property('file-format','')):upper()
+    metadata.dimensions=string.format('%d x %d',mp.get_property_number('width',0),mp.get_property_number('height',0))
+    metadata.size=size;metadata.name=mp.get_property('filename','');metadata.path=path;metadata.localfile=file~=nil
+    if file and file.mtime then metadata.date=os.date('%Y年%m月%d日',file.mtime);metadata.time=os.date('%H:%M',file.mtime) end
+    if image_mode then mp.add_forced_key_binding('i','viewer-info',toggle_info) else mp.remove_key_binding('viewer-info') end
+    mp.set_property_native('user-data/viewer/metadata',metadata)
+    update_layout();mp.add_timeout(.08,fit_window)
+end)
+mp.observe_property('mouse-pos','native',function(_,p)
+    if not p then return end
+    if p.x~=mouse.x or p.y~=mouse.y then chrome_until=mp.get_time()+2 end
+    mouse=p
+    if dragging and dragging.x then
+        mp.set_property_number('video-pan-x',clamp(dragging.panx+(p.x-dragging.x)/dragging.w,-3,3))
+        mp.set_property_number('video-pan-y',clamp(dragging.pany+(p.y-dragging.y)/dragging.h,-3,3))
+    elseif dragging and dragging.volume then set_slider(p.y) end
+    if not p.hover then dragging=nil end
+    if on_volume_icon() or in_box(p.x,p.y,volume_box()) then volume_until=mp.get_time()+1.2 end
+    update_input();render()
+end)
+mp.observe_property('user-data/viewer/volume-anchor','native',function(_,v) volume_anchor=v or {};render() end)
+for _,p in ipairs({'volume','mute'}) do mp.observe_property(p,'native',function()
+    if not image_mode and volume_until>0 then render() end
+end) end
+for _,p in ipairs({'osd-dimensions','display-hidpi-scale'}) do mp.observe_property(p,'native',update_layout) end
+for _,p in ipairs({'fullscreen','window-maximized'}) do mp.observe_property(p,'native',function()
+    reset_view();update_layout();mp.add_timeout(.1,fit_window)
+end) end
+mp.observe_property('filename','native',render)
+mp.observe_property('user-data/mpv/console/open','native',function(_,visible)
+    if visible then volume_until=0;dragging=nil end
+    update_input();render()
+end)
+local last_top,last_vol
+mp.add_periodic_timer(.1,function()
+    if image_mode then return end
+    local now=mp.get_time()
+    local hovering=mouse.hover and (on_volume_icon() or in_box(mouse.x,mouse.y,volume_box()))
+    if hovering or (dragging and dragging.volume) then
+        volume_until=now+1.2
+        if now-last_keepalive>.5 then mp.commandv('script-message-to','modernz','osc-show');last_keepalive=now end
+    end
+    local top,vol=top_visible(),now<volume_until
+    if top~=last_top or vol~=last_vol then last_top=top;last_vol=vol;update_input();render() end
+end)
+mp.register_event('shutdown',native.restore)
+mp.add_key_binding(nil,'reset-image',reset_view)
+
+-- Ordinary bindings leave OSC/menu/volume forced bindings in charge of their
+-- own regions. Delay the single click so double-click still only toggles fullscreen.
+local press_position,pause_timer
+local function cancel_pause()
+    if pause_timer then pause_timer:kill();pause_timer=nil end
+end
+mp.add_key_binding('MBTN_LEFT','video-canvas-click',function(e)
+    if image_mode or mp.get_property_native('user-data/mpv/console/open',false) then return end
+    local p=mp.get_property_native('mouse-pos') or mouse
+    if e.event=='down' then press_position={x=p.x,y=p.y}
+    elseif e.event=='up' then
+        local start=press_position;press_position=nil
+        if not start or e.canceled or math.abs(start.x-p.x)+math.abs(start.y-p.y)>6*select(2,geometry()) then return end
+        cancel_pause()
+        pause_timer=mp.add_timeout(mp.get_property_number('input-doubleclick-time',300)/1000+.03,function()
+            pause_timer=nil
+            if not image_mode and not mp.get_property_native('user-data/mpv/console/open',false) then
+                mp.commandv('no-osd','cycle','pause')
+            end
+        end)
+    end
+end,{complex=true})
+mp.add_key_binding('MBTN_LEFT_DBL','video-canvas-double',function()
+    cancel_pause();press_position=nil
+    if not image_mode and not mp.get_property_native('user-data/mpv/console/open',false) then mp.commandv('no-osd','cycle','fullscreen') end
+end)
+mp.register_event('end-file',cancel_pause)
+mp.observe_property('focused','bool',function(_,focused) if focused==false then cancel_pause();press_position=nil end end)
