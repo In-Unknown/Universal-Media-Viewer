@@ -1,0 +1,32 @@
+-- This mpv build has an SVG demuxer but no SVG decoder. Keep the source path
+-- and playlist identity, replacing only the byte stream opened by the decoder.
+local utils=require 'mp.utils'
+local renderer=mp.find_config_file('windows/resvg-0.50/resvg.exe')
+local temporary
+local function cleanup() if temporary then os.remove(temporary);temporary=nil end end
+mp.add_hook('on_load',10,function(hook)
+    cleanup()
+    local path=mp.get_property('path','')
+    if not renderer or not path:lower():match('%.svg$') or path:match('^%a[%w+.-]*://') then return end
+    if not utils.file_info(path) then return end
+    local base=os.tmpname();os.remove(base);temporary=base..'.png'
+    local output=temporary
+    hook:defer()
+    local request,timeout,finished
+    local function done(ok,result)
+        if finished then return end;finished=true
+        if timeout then timeout:kill() end
+        if ok and result and result.status==0 and utils.file_info(output) then
+            mp.set_property('stream-open-filename',output)
+        else
+            mp.msg.error('SVG rendering failed: '..tostring(result and result.stderr or 'timeout'))
+            cleanup()
+        end
+        hook:cont()
+    end
+    request=mp.command_native_async({name='subprocess',playback_only=false,capture_stderr=true,
+        args={renderer,'--width','4096','--height','4096',path,output}},done)
+    timeout=mp.add_timeout(10,function() mp.abort_async_command(request);done(false) end)
+end)
+mp.register_event('end-file',cleanup)
+mp.register_event('shutdown',cleanup)

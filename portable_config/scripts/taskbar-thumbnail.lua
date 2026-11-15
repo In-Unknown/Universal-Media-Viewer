@@ -1,6 +1,6 @@
--- Per-window taskbar icons from mpv's decoded frame. No media files or previews
--- are written to disk, and the executable/pinned shortcut icons stay intact.
+-- Per-window content icons with SVG-derived category fallbacks while loading.
 local ffi=require 'ffi'
+local media=assert(loadfile(mp.find_config_file('script-modules/viewer-media.lua')))()
 ffi.cdef[[
 typedef struct { unsigned long size; long width,height; unsigned short planes,bits;
  unsigned long compression,image_size; long xpels,ypels; unsigned long used,important; } TH_BMI;
@@ -15,6 +15,8 @@ int __stdcall GetSystemMetricsForDpi(int,unsigned int);
 intptr_t __stdcall SendMessageTimeoutW(void *,unsigned int,uintptr_t,intptr_t,unsigned int,unsigned int,uintptr_t *);
 void * __stdcall CreateIconIndirect(const TH_ICONINFO *);
 int __stdcall DestroyIcon(void *);
+void * __stdcall LoadImageW(void *,const wchar_t *,unsigned int,int,int,unsigned int);
+int __stdcall MultiByteToWideChar(unsigned int,unsigned long,const char *,int,wchar_t *,int);
 void * __stdcall CreateCompatibleDC(void *);
 int __stdcall DeleteDC(void *);
 void * __stdcall CreateDIBSection(void *,const TH_BMI *,unsigned int,void **,void *,unsigned long);
@@ -27,7 +29,8 @@ int __stdcall StretchDIBits(void *,int,int,int,int,int,int,int,int,const void *,
 ]]
 local u,g,k=ffi.load('user32'),ffi.load('gdi32'),ffi.load('kernel32')
 local window,original,owned=nil,nil,{}
-local generation,request,retry=0,nil,nil
+local generation,request,retry,opening=0,nil,nil,nil
+local category='video'
 local function hwnd()
     if window and u.IsWindow(window)~=0 then return window end
     local pid=k.GetCurrentProcessId()
@@ -85,11 +88,7 @@ local function restore()
     owned={}
     mp.set_property_native('user-data/viewer/taskbar-thumbnail',{active=false})
 end
-local function apply(frame,path)
-    local w=hwnd();if not w then return false end
-    local dpi=u.GetDpiForWindow(w)
-    local small=make_icon(frame,u.GetSystemMetricsForDpi(49,dpi))
-    local large=make_icon(frame,u.GetSystemMetricsForDpi(11,dpi))
+local function install(small,large,state)
     if not small or not large then
         if small then u.DestroyIcon(small) end;if large then u.DestroyIcon(large) end
         return false
@@ -104,15 +103,40 @@ local function apply(frame,path)
     end
     for _,icon in ipairs(owned) do u.DestroyIcon(icon) end
     owned={small,large}
-    mp.set_property_native('user-data/viewer/taskbar-thumbnail',{
-        active=true,path=path,width=frame.w,height=frame.h,
-        small=tostring(ffi.cast('uintptr_t',small)),large=tostring(ffi.cast('uintptr_t',large)),
-        small_size=u.GetSystemMetricsForDpi(49,dpi),large_size=u.GetSystemMetricsForDpi(11,dpi),
-    })
+    state.active=true
+    state.small=tostring(ffi.cast('uintptr_t',small));state.large=tostring(ffi.cast('uintptr_t',large))
+    mp.set_property_native('user-data/viewer/taskbar-thumbnail',state)
     return true
+end
+local function sizes()
+    local w=hwnd();if not w then return end
+    local dpi=u.GetDpiForWindow(w)
+    return u.GetSystemMetricsForDpi(49,dpi),u.GetSystemMetricsForDpi(11,dpi)
+end
+local function file_icon(path,source)
+    local small,large=sizes();if not small then return false end
+    if not path then return false end
+    local n=k.MultiByteToWideChar(65001,0,path,-1,nil,0)
+    local wide=ffi.new('wchar_t[?]',n);k.MultiByteToWideChar(65001,0,path,-1,wide,n)
+    return install(u.LoadImageW(nil,wide,1,small,small,0x10),u.LoadImageW(nil,wide,1,large,large,0x10),
+        {kind=category,source=source,path=mp.get_property('path',''),small_size=small,large_size=large})
+end
+local function fallback() return file_icon(mp.find_config_file('icons/'..category..'.ico'),'fallback') end
+local function apply(frame,path)
+    local small,large=sizes();if not small then return false end
+    return install(make_icon(frame,small),make_icon(frame,large),
+        {kind=category,source='content',path=path,width=frame.w,height=frame.h,small_size=small,large_size=large})
+end
+local function path_category()
+    local ext=mp.get_property('path',''):lower():match('%.([^./\\]+)$')
+    if media.image_path(mp.get_property('path','')) then return 'image' end
+    for _,v in ipairs(mp.get_property_native('video-exts',{}) or {}) do if ext==v then return 'video' end end
+    for _,v in ipairs(mp.get_property_native('audio-exts',{}) or {}) do if ext==v then return 'audio' end end
+    return 'video'
 end
 local function cancel()
     generation=generation+1
+    if opening then opening:kill();opening=nil end
     if retry then retry:kill();retry=nil end
     if request then mp.abort_async_command(request);request=nil end
 end
@@ -120,11 +144,10 @@ local function capture(token,attempt)
     if token~=generation then return end
     local path=mp.get_property('path','')
     request=mp.command_native_async({'screenshot-raw','video'},function(ok,frame)
-        request=nil
         if token~=generation then return end
+        request=nil
         local valid=ok and type(frame)=='table' and frame.format=='bgr0' and type(frame.data)=='string'
             and frame.w>0 and frame.h>0 and frame.stride>=frame.w*4 and #frame.data>=frame.stride*frame.h
-        local installed=valid and apply(frame,path)
         -- Retry missing/black opening frames, without seeking or changing playback.
         local dark=valid
         if valid then
@@ -134,23 +157,44 @@ local function capture(token,attempt)
                 if b+gc+r>72 then dark=false end
             end end
         end
+        -- Keep the category icon during black opening frames. A black image is
+        -- legitimate content; only video retries skip such frames.
+        local installed=valid and (category=='image' or not dark) and apply(frame,path)
         if attempt<4 and (not installed or dark) then
             retry=mp.add_timeout(.8,function() retry=nil;capture(token,attempt+1) end)
+        elseif not installed and category=='video' then
+            local worker=mp.find_config_file('windows/cover-worker.exe')
+            if worker then
+                request=mp.command_native_async({name='subprocess',playback_only=false,capture_stdout=true,
+                    args={worker,'--icon',path}},function(success,result)
+                    if token~=generation then return end;request=nil
+                    if success and result and result.status==0 and result.stdout~='' then file_icon(result.stdout,'cover') end
+                end)
+            end
         end
     end)
 end
-mp.register_event('start-file',function() cancel();restore() end)
+mp.register_event('start-file',function()
+    cancel();category=path_category()
+    if not fallback() then
+        local attempts=0
+        opening=mp.add_periodic_timer(.05,function()
+            attempts=attempts+1
+            if fallback() or attempts>=100 then opening:kill();opening=nil end
+        end)
+    end
+end)
 mp.register_event('file-loaded',function()
-    cancel();local token=generation
-    retry=mp.add_timeout(.25,function() retry=nil;capture(token,1) end)
+    cancel();category=media.mode();fallback();local token=generation
+    if category~='audio' then retry=mp.add_timeout(.25,function() retry=nil;capture(token,1) end) end
 end)
 local last_scale
 mp.observe_property('display-hidpi-scale','number',function(_,scale)
     local changed=last_scale~=nil and last_scale~=scale
     last_scale=scale
     if changed and mp.get_property_native('vo-configured',false) then
-        cancel();local token=generation
-        retry=mp.add_timeout(.25,function() retry=nil;capture(token,1) end)
+        cancel();fallback();local token=generation
+        if category~='audio' then retry=mp.add_timeout(.25,function() retry=nil;capture(token,1) end) end
     end
 end)
 mp.register_event('shutdown',function() cancel();restore() end)

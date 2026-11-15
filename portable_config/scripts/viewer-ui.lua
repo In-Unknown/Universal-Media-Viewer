@@ -6,6 +6,7 @@ local media=assert(loadfile(mp.find_config_file('script-modules/viewer-media.lua
 local headers=assert(loadfile(mp.find_config_file('script-modules/viewer-metadata.lua')))()
 local video_info=assert(loadfile(mp.find_config_file('script-modules/viewer-video-info.lua')))()
 local info_text=assert(loadfile(mp.find_config_file('script-modules/viewer-info-text.lua')))()
+local image_zoom=assert(loadfile(mp.find_config_file('script-modules/viewer-image-zoom.lua')))()
 local video_sections,last_info_refresh={},0
 local last_info_key,fade_key
 local fade=mp.create_osd_overlay('ass-events');fade.z=1500
@@ -20,11 +21,16 @@ local volume_until,chrome_until,drawer_scroll=0,0,0
 local last_keepalive=0
 local image_index,image_total=0,0
 local render,update_input,update_layout
-for _,p in ipairs({'cursor-autohide','window-dragging','osd-level','taskbar-progress'}) do original[p]=mp.get_property(p) end
+local render_count=0
+for _,p in ipairs({'cursor-autohide','window-dragging','osd-level','taskbar-progress','video-align-x','video-align-y'}) do original[p]=mp.get_property(p) end
 local BG='202020'
 local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
+-- Reading osd-dimensions synchronously waits on the video output. Wheel input
+-- must use observed layout, otherwise every notch can stall animation sampling
+-- for a whole vsync interval even when the window has not changed size.
+local layout_dimensions=mp.get_property_native('osd-dimensions') or {w=0,h=0}
 local function geometry()
-    local d=mp.get_property_native('osd-dimensions') or {w=0,h=0}
+    local d=layout_dimensions
     local s=clamp(mp.get_property_number('display-hidpi-scale',1),1,4)
     local fs=mp.get_property_native('fullscreen')
     -- Video chrome overlays the video; only image chrome reserves canvas space.
@@ -69,11 +75,13 @@ local function on_volume_icon()
         and mouse.y>=a.y1-8 and mouse.y<=a.y2+8
 end
 local function reset_view()
-    for _,p in ipairs({'video-zoom','video-pan-x','video-pan-y'}) do mp.set_property_number(p,0) end
+    if image_zoom.reset() then return end
+    mp.command(string.format('no-osd set video-zoom 0; no-osd set video-pan-x 0; no-osd set video-pan-y 0; no-osd set video-align-x %g; no-osd set video-align-y %g',
+        tonumber(original['video-align-x']) or 0,tonumber(original['video-align-y']) or 0))
 end
 local function fit_window()
     local d,s,top,bw,bottom=geometry()
-    window.fit_initial(image_mode,math.floor(top+bottom+.5))
+    window.fit_initial(image_mode,math.floor(top+bottom+.5),image_zoom.aspect())
 end
 local function copy_selection_or_media()
     if info_text.selected() then info_text.copy()
@@ -81,6 +89,7 @@ local function copy_selection_or_media()
 end
 local function toggle_info()
     if audio_mode then mp.commandv('script-message-to','viewer_audio','toggle-info');return end
+    image_zoom.cancel()
     info=not info;drawer_scroll=0
     info_text.clear()
     if info then mp.add_forced_key_binding('Ctrl+c','viewer-copy-info',copy_selection_or_media)
@@ -114,13 +123,17 @@ local function on_left(e)
     mouse=mp.get_property_native('mouse-pos') or mouse
     local d,s,top,bw,bottom=geometry()
     if e.event=='up' then
-        if dragging and dragging.selection then info_text.up(mouse.x,mouse.y)
+        if dragging and dragging.selection then
+            info_text.up(mouse.x,mouse.y)
+            if dragging.link and not dragging.moved and info_text.link_at(mouse.x,mouse.y)==dragging.link
+                and math.abs(mouse.x-dragging.startx)<=4*s and math.abs(mouse.y-dragging.starty)<=4*s then
+                info_text.clear();media.reveal(dragging.link)
+            end
         elseif dragging and dragging.dismiss then
             if not in_drawer(mouse.x,mouse.y) then toggle_info() end
         elseif dragging and dragging.volume then set_slider(mouse.y)
         elseif dragging and dragging.x then
-            mp.set_property_number('video-pan-x',clamp(dragging.panx+(mouse.x-dragging.x)/dragging.w,-3,3))
-            mp.set_property_number('video-pan-y',clamp(dragging.pany+(mouse.y-dragging.y)/dragging.h,-3,3))
+            image_zoom.drag_to(dragging.pose,mouse.x-dragging.x,mouse.y-dragging.y)
         end
         if dragging and dragging.button and button_at(mouse.x,mouse.y)==dragging.button then
             local b=dragging.button
@@ -135,13 +148,12 @@ local function on_left(e)
         if b then dragging={button=b}
         elseif in_box(mouse.x,mouse.y,volume_box()) then dragging={volume=true};set_slider(mouse.y)
         elseif in_drawer(mouse.x,mouse.y) then
-            info_text.down(mouse.x,mouse.y);dragging={selection=true}
+            info_text.down(mouse.x,mouse.y)
+            dragging={selection=true,link=image_mode and info_text.link_at(mouse.x,mouse.y),startx=mouse.x,starty=mouse.y}
         elseif mouse.y<top and top_visible() then dragging={title=true};window.drag()
         elseif not image_mode and info then dragging={dismiss=true}
         elseif image_mode and mouse.y<d.h-bottom and not in_drawer(mouse.x,mouse.y) then
-            dragging={x=mouse.x,y=mouse.y,
-                panx=mp.get_property_number('video-pan-x',0),pany=mp.get_property_number('video-pan-y',0),
-                w=math.max(1,d.w-(d.ml or 0)-(d.mr or 0)),h=math.max(1,d.h-(d.mt or 0)-(d.mb or 0))}
+            dragging={x=mouse.x,y=mouse.y,pose=image_zoom.drag_begin(d)}
         end
     end
     update_input();render()
@@ -168,7 +180,8 @@ update_input=function()
         mp.remove_key_binding('viewer-left');mp.remove_key_binding('viewer-double');bound=false
     end
     local canvas=not modal and image_mode and mouse.hover and mouse.y>=top and mouse.y<d.h-bottom and not in_drawer(mouse.x,mouse.y)
-    native.cursor(canvas and (dragging and dragging.x and 'grabbing' or 'grab') or 'arrow')
+    local link=not modal and image_mode and info and mouse.hover and in_drawer(mouse.x,mouse.y) and info_text.link_at(mouse.x,mouse.y)
+    native.cursor(link and 'hand' or canvas and (dragging and dragging.x and 'grabbing' or 'grab') or 'arrow')
 end
 local function rect(a,x,y,w,h,color,alpha,r)
     if w<=0 or h<=0 then return end
@@ -297,6 +310,8 @@ local function draw_video_drawer(a,p,s)
     end
 end
 local function draw_drawer(a,p,s)
+    local link=metadata.localfile and metadata.path or nil
+    local hovered=link and mouse.hover and info_text.link_at(mouse.x,mouse.y)==link
     rect(a,p.x,p.y,p.w,p.h,'252525',0,8*s)
     rect(a,p.x,p.y,p.w,p.header,'303030',0,8*s)
     rect(a,p.x,p.y+p.header-8*s,p.w,8*s,'303030')
@@ -307,9 +322,9 @@ local function draw_drawer(a,p,s)
     info_text.begin(clip)
     local y=clip.y+12*s-drawer_scroll
     local font=20*s
-    local function lines(text,color)
+    local function lines(text,color,link)
         for _,line in ipairs(wrap(text,clip.w,font)) do
-            info_text.text(a,clip.x,y,font,line,color or 'CCCCCC',label,rect)
+            info_text.text(a,clip.x,y,font,line,color or 'CCCCCC',label,rect,link)
             y=y+26*s
         end
     end
@@ -326,11 +341,14 @@ local function draw_drawer(a,p,s)
     lines(details)
     y=y+16*s
     heading('源和文件夹位置');lines(metadata.localfile and '此电脑' or '网络')
-    lines(metadata.path or '', 'EFC79D')
+    lines(metadata.path or '',hovered and 'FFE0B5' or 'EFC79D',link)
     local content_height=y+drawer_scroll-clip.y+12*s
     local maxscroll=math.max(0,content_height-clip.h)
     drawer_scroll=clamp(drawer_scroll,0,maxscroll)
     mp.set_property_native('user-data/viewer/drawer-scroll-max',maxscroll)
+    if mp.get_property_native('user-data/viewer/debug-info',false) then
+        mp.set_property_native('user-data/viewer/image-info',{text_runs=info_text.runs,clip=clip})
+    end
     if maxscroll>0 then
         local thumb=math.max(28*s,clip.h*clip.h/content_height)
         rect(a,p.x+p.w-6*s,clip.y+(clip.h-thumb)*drawer_scroll/maxscroll,3*s,thumb,'727272',0,1.5*s)
@@ -339,17 +357,24 @@ end
 render=function()
     if audio_mode then ui:remove();matte:remove();fade:remove();fade_key=nil;return end
     local render_started=mp.get_time()
+    render_count=render_count+1
     local d,s,top,bw,bottom=geometry()
     if d.w<=0 or d.h<=0 then return end
     local a,m=assdraw.ass_new(),assdraw.ass_new()
-    local reserved_top=image_mode and top or 0
-    local x1=clamp(d.ml or 0,0,d.w);local x2=clamp(d.w-(d.mr or 0),0,d.w)
-    local y1=clamp(d.mt or 0,reserved_top,d.h-bottom);local y2=clamp(d.h-(d.mb or 0),reserved_top,d.h-bottom)
-    rect(m,0,reserved_top,d.w,y1-reserved_top,BG)
-    rect(m,0,y2,d.w,d.h-bottom-y2,BG)
-    rect(m,0,y1,x1,y2-y1,BG);rect(m,x2,y1,d.w-x2,y2-y1,BG)
-    if matte.data~=m.text or matte.res_x~=d.w or matte.res_y~=d.h then
-        matte.res_x=d.w;matte.res_y=d.h;matte.data=m.text;matte:update()
+    -- Image borders already use mpv's native background-color. A separate ASS
+    -- matte follows old OSD bounds and can cover the moving image a frame late.
+    if image_mode then
+        if matte.data~='' then matte:remove();matte.data='' end
+    else
+        local reserved_top=0
+        local x1=clamp(d.ml or 0,0,d.w);local x2=clamp(d.w-(d.mr or 0),0,d.w)
+        local y1=clamp(d.mt or 0,reserved_top,d.h-bottom);local y2=clamp(d.h-(d.mb or 0),reserved_top,d.h-bottom)
+        rect(m,0,reserved_top,d.w,y1-reserved_top,BG)
+        rect(m,0,y2,d.w,d.h-bottom-y2,BG)
+        rect(m,0,y1,x1,y2-y1,BG);rect(m,x2,y1,d.w-x2,y2-y1,BG)
+        if matte.data~=m.text or matte.res_x~=d.w or matte.res_y~=d.h then
+            matte.res_x=d.w;matte.res_y=d.h;matte.data=m.text;matte:update()
+        end
     end
     local showtop=top>0 and top_visible()
     if showtop then
@@ -422,39 +447,40 @@ render=function()
     end
     if mp.get_property_native('user-data/viewer/debug-info',false) then
         mp.set_property_native('user-data/viewer/render-ms',(mp.get_time()-render_started)*1000)
+        mp.set_property_native('user-data/viewer/render-count',render_count)
         mp.set_property_native('user-data/viewer/pointer',{x=mouse.x,y=mouse.y})
     end
 end
+local last_canvas_width,last_canvas_height
 update_layout=function()
     if mp.get_property_native('window-maximized') and not mp.get_property_native('fullscreen') then native.fill_maximized_workarea() end
     local d,s,top,bw,bottom=geometry();local p=drawer()
+    if d.w~=last_canvas_width or d.h~=last_canvas_height then
+        image_zoom.cancel();last_canvas_width=d.w;last_canvas_height=d.h
+    end
     if d.h>0 and d.w>0 then
         for key,v in pairs({
             ['video-margin-ratio-top']=image_mode and math.min(.4,top/d.h) or 0,
             ['video-margin-ratio-bottom']=math.min(.3,bottom/d.h),
             ['video-margin-ratio-left']=0,['video-margin-ratio-right']=(image_mode and p) and p.space/d.w or 0,
         }) do if math.abs(mp.get_property_number(key,0)-v)>.000001 then mp.set_property_number(key,v) end end
+        image_zoom.layout(d)
     end
     update_input();render()
 end
 mp.register_script_message('zoom',function(amount)
     if not image_mode then return end
+    mouse=mp.get_property_native('mouse-pos') or mouse
     local d,s,top,bw,bottom=geometry()
     if in_drawer(mouse.x,mouse.y) then
         local maximum=mp.get_property_number('user-data/viewer/drawer-scroll-max',0)
-        drawer_scroll=clamp(drawer_scroll-(tonumber(amount) or 0)*300*s,0,maximum);render();return
+        drawer_scroll=clamp(drawer_scroll-(tonumber(amount) or 0)*300*s,0,maximum);render();update_input();return
     end
     if mouse.hover and (mouse.y<top or mouse.y>=d.h-bottom) then return end
-    local old=mp.get_property_number('video-zoom',0)
-    local new=clamp(old+(tonumber(amount) or 0),-4,6);local factor=2^(new-old)
-    local w=d.w-(d.ml or 0)-(d.mr or 0);local h=d.h-(d.mt or 0)-(d.mb or 0)
-    if w<=0 or h<=0 then return end
-    local mx=mouse.hover and mouse.x or (d.ml or 0)+w/2
-    local my=mouse.hover and mouse.y or (d.mt or 0)+h/2
-    local px=(mp.get_property_number('video-pan-x',0)*w+((d.ml or 0)+w/2-mx)*(factor-1))/(w*factor)
-    local py=(mp.get_property_number('video-pan-y',0)*h+((d.mt or 0)+h/2-my)*(factor-1))/(h*factor)
-    mp.set_property_number('video-zoom',new)
-    mp.set_property_number('video-pan-x',clamp(px,-3,3));mp.set_property_number('video-pan-y',clamp(py,-3,3))
+    image_zoom.by(amount,d,mouse)
+end)
+mp.register_script_message('zoom-center',function(amount)
+    if image_mode then image_zoom.by(amount,select(1,geometry()),{hover=false}) end
 end)
 mp.register_script_message('volume',function(amount)
     if audio_mode then mp.commandv('script-message-to','viewer_audio','wheel',amount);return end
@@ -499,16 +525,19 @@ mp.register_script_message('file-mode',function(mode)
     mp.set_property_native('user-data/viewer/metadata',metadata)
     image_index,image_total=media.image_position()
     mp.set_property_native('user-data/viewer/image-position',{index=image_index,total=image_total})
-    update_layout();if not audio_mode then mp.add_timeout(.08,fit_window) end
+    update_layout();image_zoom.start(image_mode,select(1,geometry()))
+    if not audio_mode then mp.add_timeout(.08,fit_window) end
 end)
 mp.observe_property('mouse-pos','native',function(_,p)
     if not p then return end
     if p.x~=mouse.x or p.y~=mouse.y then chrome_until=mp.get_time()+2 end
     mouse=p
-    if dragging and dragging.selection then info_text.move(p.x,p.y)
+    if dragging and dragging.selection then
+        local s=select(2,geometry())
+        if math.abs(p.x-dragging.startx)>4*s or math.abs(p.y-dragging.starty)>4*s then dragging.moved=true end
+        info_text.move(p.x,p.y)
     elseif dragging and dragging.x then
-        mp.set_property_number('video-pan-x',clamp(dragging.panx+(p.x-dragging.x)/dragging.w,-3,3))
-        mp.set_property_number('video-pan-y',clamp(dragging.pany+(p.y-dragging.y)/dragging.h,-3,3))
+        image_zoom.drag_to(dragging.pose,p.x-dragging.x,p.y-dragging.y)
     elseif dragging and dragging.volume then set_slider(p.y) end
     if not p.hover then dragging=nil end
     if on_volume_icon() or in_box(p.x,p.y,volume_box()) then volume_until=mp.get_time()+1.2 end
@@ -518,7 +547,18 @@ mp.observe_property('user-data/viewer/volume-anchor','native',function(_,v) volu
 for _,p in ipairs({'volume','mute'}) do mp.observe_property(p,'native',function()
     if not image_mode and volume_until>0 then render() end
 end) end
-for _,p in ipairs({'osd-dimensions','display-hidpi-scale'}) do mp.observe_property(p,'native',update_layout) end
+local observed_width,observed_height
+mp.observe_property('osd-dimensions','native',function(_,d)
+    if not d then return end
+    layout_dimensions=d
+    local resized=d.w~=observed_width or d.h~=observed_height
+    observed_width,observed_height=d.w,d.h
+    -- Zoom only changes image bounds. Static image chrome needs no rebuilding;
+    -- actual window/DPI changes and explicit drawer/mode updates still lay out.
+    if image_mode and not resized then return end
+    update_layout()
+end)
+mp.observe_property('display-hidpi-scale','native',update_layout)
 for _,p in ipairs({'fullscreen','window-maximized'}) do mp.observe_property(p,'native',function()
     reset_view();update_layout()
 end) end
@@ -533,7 +573,7 @@ mp.observe_property('user-data/mpv/console/open','native',function(_,visible)
     update_input();render()
 end)
 mp.observe_property('user-data/viewer/context-menu-open','bool',function(_,visible)
-    if visible then volume_until=0;dragging=nil end
+    if visible then volume_until=0;dragging=nil;image_zoom.cancel() end
     update_input();render()
 end)
 local last_top,last_vol

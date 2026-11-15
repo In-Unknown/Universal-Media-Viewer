@@ -1,6 +1,10 @@
-/mpv.exe
-/mpv.com
-/vulkan-1.dll
 portable_config/cache/
 portable_config/watch_later/
 *.log
+portable_config/windows/*-before.reg
+portable_config/windows/shell-state.json
+portable_config/windows/*.zip
+portable_config/tests/*.exe
+/.local-recovery/
+portable_config/tests/cadence/
+**/__pycache__/

@@ -5,11 +5,11 @@ return function(native)
         if M.initial_fit or mp.get_property_native('user-data/viewer/window-fitted',false) then return false end
         M.initial_fit=true;mp.set_property_native('user-data/viewer/window-fitted',true);return true
     end
-    function M.fit_initial(image_mode,chrome)
+    function M.fit_initial(image_mode,chrome,aspect)
         if not M.claim_initial_fit() then return end
         if mp.get_property_native('fullscreen') or mp.get_property_native('window-maximized') then return end
         local w,h=mp.get_property_number('dwidth'),mp.get_property_number('dheight')
-        if w and h and h>0 then native.fit(w/h,image_mode and chrome or 0) end
+        if w and h and h>0 then native.fit(aspect or w/h,image_mode and chrome or 0) end
     end
     function M.toggle_size()
         local target=not mp.get_property_native('window-maximized',false)

@@ -1,0 +1,268 @@
+[
+  {
+    "file": "jpeg-q10.jpg",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=jpeg-q10.jpg\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=1.920\r\nicon-location=mpv-cover:ed9d0b412b126451b71b628cb5779f48887daa714dcc7936834e1dc16717e300:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "jpeg-q85.jpg",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=jpeg-q85.jpg\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=1.024\r\nicon-location=mpv-cover:9363052d5027f1e675de92664660a710210746c035037acedbbff7c18843ede8:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "jpeg-q100.jpg",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=jpeg-q100.jpg\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=0.966\r\nicon-location=mpv-cover:0ac423f565a22f3e7d283c79e9cd81b7652b08a9c8c5b9a47e04d64673ae86e3:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "progressive.jfif",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=progressive.jfif\r\ncommand=<none>\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=0.941\r\nicon-location=mpv-cover:f264ad2ea374b197056649c19c6f0d303067710cb2bc368bec9cda528f92e737:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "cmyk.jpe",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=cmyk.jpe\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=0.942\r\nicon-location=mpv-cover:de2bbabfc247d324e811829b08181842b551da552df092ded809add2071df1af:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "alias.jif",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=alias.jif\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=1.003\r\nicon-location=mpv-cover:2fc7cb5d617fa55c715f0baa73e322437e68c67d01e403d328dbe2c14e5a43cf:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "alias.jfi",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=alias.jfi\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=1.014\r\nicon-location=mpv-cover:85613b984988948e7e0307944932706b1cb69563a0d2ba2c886421bb98b16698:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "rgb.png",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=rgb.png\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=0.969\r\nicon-location=mpv-cover:3f44b664400e0ca078e2500f4a89e928c70221bda73e14df66e34f849fb55900:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "palette.png",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=palette.png\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=1.027\r\nicon-location=mpv-cover:eb26e065db67337df58db3a5076ca12b08263245732124a4e6111865481b1ebc:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "alpha.png",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=alpha.png\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=1.176\r\nicon-location=mpv-cover:013f9fa77e4bd403ecab269a3250d38d3990b30d7ad75b027e5b027a524d2b31:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "gray16.png",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=gray16.png\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=1.168\r\nicon-location=mpv-cover:537d42485d3d303afc34208a94148a9636567405c485383b8bcf8740bd975c0c:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "rgb.bmp",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=rgb.bmp\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=1.098\r\nicon-location=mpv-cover:eb6e1bc98787b8e1fc2c1e28cb045418adcc100110f7b464847f41c32b2d9323:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "still.gif",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=still.gif\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=0.992\r\nicon-location=mpv-cover:bc893af090d41ab77399102d6e45b4541e6fcd3d2de7b22285e9a650d490c679:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "still.webp",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=still.webp\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=1.010\r\nicon-location=mpv-cover:95cb08f475cf5027e1083d94b3d9a250e57abc2279cbd19f3f5582e48e6350de:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "rgb.tiff",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=rgb.tiff\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=0.963\r\nicon-location=mpv-cover:ead4aa2cb30ee9448a486c28320023d99abf537871e4ffc6622c5bfa7e2dc555:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "rgb.tga",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=rgb.tga\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=0.968\r\nicon-location=mpv-cover:09c9ffc3f69233b6a4e8ef3590b7d4c7eca20279ae4331b150d86baddf5dbfbd:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "rgb.pcx",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=rgb.pcx\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=1.052\r\nicon-location=mpv-cover:898be4d5374587175deb07cda65f373060cf5bc65055c273f140f608d1aac481:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "rgb.ppm",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=rgb.ppm\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=0.926\r\nicon-location=mpv-cover:4462989dd034f512d71e6ddc5daa471ec5d4c7b5c24dd39225587798bf3b22ce:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "gray.pgm",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=gray.pgm\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=0.975\r\nicon-location=mpv-cover:c101da2a9816fa41365bb555f1261f28f308f445bd24ece6bdba7ea2598611a6:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "mono.pbm",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=mono.pbm\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=1.014\r\nicon-location=mpv-cover:856c5810862e3202bb258612622f1665a51d4c65d9ddd5c84b18410f5e266e31:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "rgb.ico",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=rgb.ico\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=0.942\r\nicon-location=mpv-cover:5328477c35457d6ead4b877b23dec6e0d09e2ca71c9f9e937153bf25f0048da3:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "modern.jp2",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=modern.jp2\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=1.034\r\nicon-location=mpv-cover:a9920b6c99beb8f41f5fbd38dc4ce3d34501a64b03b63026971911f7efb4793b:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "modern.avif",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=modern.avif\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=1.044\r\nicon-location=mpv-cover:9587d53fb5a5f88f8227805e68d5b438a966a330c268ca4757a3406a219cbafa:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "modern.qoi",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=modern.qoi\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=1.059\r\nicon-location=mpv-cover:308ddab14b17863a26740b9cb5ab0800dc3c0232802d92282ce2309946651a66:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "vector.svg",
+    "kind": "image",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=vector.svg\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=0.918\r\nicon-location=mpv-cover:83866c7b01cd1b48dbb122825955d7e17287464fce751025da3246b89bd5cdaf:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "legacy-mpeg4.avi",
+    "kind": "video",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=legacy-mpeg4.avi\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=1.096\r\nicon-location=mpv-cover:5240e5d5afb75713a6dc33a7ec9dab3932f07be32d3bbb05e3625bc1ba69842b:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "mjpeg.avi",
+    "kind": "video",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=mjpeg.avi\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=0.963\r\nicon-location=mpv-cover:298a8a975fb4628d2b389368f1388ca979ad75e51f9a350297c1e08f78ac0dee:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "lossless.avi",
+    "kind": "video",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=lossless.avi\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=1.038\r\nicon-location=mpv-cover:0141154577fca29c28a9d00a5d189862bbad035dc78ef1ee8e04f1db78ee4542:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "realmedia.rmvb",
+    "kind": "video",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=realmedia.rmvb\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=0.956\r\nicon-location=mpv-cover:19b0ccb1a118eaa70caf108cd429a3aa343710316062d0aad17f9e3704333371:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "mpeg1.mpg",
+    "kind": "video",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=mpeg1.mpg\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=0.939\r\nicon-location=mpv-cover:7ab9b032803b5536a2805c36fc732d94610147b3d8652a81c4b87f394bce1bb8:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "h264.mp4",
+    "kind": "video",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=h264.mp4\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=1.099\r\nicon-location=mpv-cover:b4e2d8d8b55304bf94d117201b689560719945834d6beea37bf82f4e3613b668:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "hevc10.mkv",
+    "kind": "video",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=hevc10.mkv\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=0.978\r\nicon-location=mpv-cover:0920a20c1458155d8fff56c30ac35f8cd3894a5213ce7771ee76ab16f1d9955e:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "vp9.webm",
+    "kind": "video",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=vp9.webm\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=1.033\r\nicon-location=mpv-cover:1ca645e6d8cbf0cb4c375b36d50f0c81ac8ec41c0d958ad828fea55523b135b2:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "windows.wmv",
+    "kind": "video",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=windows.wmv\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=0.945\r\nicon-location=mpv-cover:2cc266f2efea3e2a60259dda6530eb0323cf009ac53f471fe5f371561dde4f03:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  },
+  {
+    "file": "audio.wav",
+    "kind": "audio",
+    "decode": true,
+    "thumbnail": false,
+    "shell": "stream-name=audio.wav\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=0.969\r\nicon-location=mpv-cover:1be7312632fefb966e0e535a5e39d0b7cf3fe081a4d2db4bfc6b2102ced219c2:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x8004b200"
+  },
+  {
+    "file": "audio.mp3",
+    "kind": "audio",
+    "decode": true,
+    "thumbnail": false,
+    "shell": "stream-name=audio.mp3\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=0.981\r\nicon-location=mpv-cover:9058e59393583199f0d3f7941e114474f87b3d6355fc8b01a623723ea4c0ab84:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x8004b200"
+  },
+  {
+    "file": "audio.flac",
+    "kind": "audio",
+    "decode": true,
+    "thumbnail": false,
+    "shell": "stream-name=audio.flac\r\ncommand=\"C:\\Program Files\\Common Files\\IQIYI Video\\LStyle\\QyClient.exe\" -from=fileassoc_doubleclick \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=0.972\r\nicon-location=mpv-cover:802fb5737322dc8993710b51bc668582bd99050510f28f515d7ff5c3d77b1af3:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x8004b200"
+  },
+  {
+    "file": "cover.mp3",
+    "kind": "audio",
+    "decode": true,
+    "thumbnail": true,
+    "shell": "stream-name=cover.mp3\r\ncommand=\"C:\\Apps\\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\\mpv.exe\" -- \"%1\"\r\nicaros=0x00000000 elevated=1\r\nicon-location-ms=0.980\r\nicon-location=mpv-cover:64b709be35b1d28732700a6285a4b172f35d0e471138dac6c7f490933e191d20:pending\r\nicon-handler=0x00000000\r\nthumbnail=0x00000000"
+  }
+]

@@ -1,0 +1,12 @@
+C:\Apps\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\portable_config\backup-controls-20261025-051401
+C:\Apps\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\portable_config\backup-fast-dialog-menu-20261025
+C:\Apps\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\portable_config\backup-image-behavior-20261025-202656
+C:\Apps\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\portable_config\backup-polish-20261025-060354
+C:\Apps\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\portable_config\backup-refinement-20261025-042752
+C:\Apps\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\portable_config\backup-save-info-20261025-062844
+C:\Apps\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\portable_config\backup-taskbar-20261025-061645
+C:\Apps\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\portable_config\backup-ui-20261025-045358
+C:\Apps\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\portable_config\backup-viewer-20261025-041727
+C:\Apps\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\portable_config\cache
+C:\Apps\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\portable_config\windows\Icaros_v3.3.6.zip
+C:\Apps\mpv-v0.41.0-dev-g7e4cb538a-34183870349-x86_64-pc-windows-msvc\portable_config\windows\resvg-win-x86_64.zip

@@ -63,8 +63,9 @@ function M.cursor(kind)
     local key=kind..':'..tonumber(dpi)
     if last_cursor==key then return end
     local cursor
-    if kind=='arrow' then
-        cursor=u.LoadCursorW(nil,ffi.cast('const wchar_t *',32512))
+    if kind=='arrow' or kind=='hand' then
+        -- IDC_HAND uses the user's Windows pointer theme and accessibility size.
+        cursor=u.LoadCursorW(nil,ffi.cast('const wchar_t *',kind=='hand' and 32649 or 32512))
     else
         if not cursors[key] then
             local path=mp.find_config_file('cursors/'..kind..'.cur')

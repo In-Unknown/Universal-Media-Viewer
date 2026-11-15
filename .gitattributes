@@ -1,0 +1,5 @@
+# Preserve original vendor distributions and captured user messages byte-for-byte.
+portable_config/windows/Icaros-3.3.6/** -text whitespace=-trailing-space,-blank-at-eof
+portable_config/windows/resvg-0.50/** -text whitespace=-trailing-space,-blank-at-eof
+portable_config/windows/resvg-shell/** -text whitespace=-trailing-space,-blank-at-eof
+task-records/** -text whitespace=-trailing-space,-blank-at-eof

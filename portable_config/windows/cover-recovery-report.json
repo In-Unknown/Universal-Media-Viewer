@@ -1,0 +1,27 @@
+{
+  "cold": {
+    "state": "pending",
+    "callback_ms": 2.514
+  },
+  "warm": {
+    "state": "ready",
+    "callback_ms": 0.561
+  },
+  "invalidated": true,
+  "black-lead": {
+    "elapsed_ms": 330.5,
+    "method": "ffmpeg-seek elapsed_ms=282"
+  },
+  "all-black": {
+    "elapsed_ms": 309.2,
+    "method": "ffmpeg-seek elapsed_ms=266"
+  },
+  "truncated": {
+    "elapsed_ms": 174.8,
+    "method": "ffmpeg-seek elapsed_ms=125"
+  },
+  "unrecoverable": {
+    "first_ms": 354.95389997959137,
+    "negative_cache_ms": 10.52539999363944
+  }
+}

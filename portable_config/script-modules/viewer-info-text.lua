@@ -20,12 +20,12 @@ function M.selected() return M.anchor and M.focus and M.anchor~=M.focus end
 function M.begin(clip)
     M.runs={};M.document={};M.clip=clip
 end
-function M.text(a,x,y,size,value,color,label,rect)
+function M.text(a,x,y,size,value,color,label,rect,link)
     value=tostring(value or '')
     local c=chars(value);local start=#M.document
     for _,ch in ipairs(c) do M.document[#M.document+1]=ch end
     M.document[#M.document+1]='\n'
-    local run={x=x,y=y,size=size,chars=c,start=start,text=value,w=width(value,size)}
+    local run={x=x,y=y,size=size,chars=c,start=start,text=value,w=width(value,size),link=link}
     M.runs[#M.runs+1]=run
     if M.selected() then
         local lo,hi=math.min(M.anchor,M.focus),math.max(M.anchor,M.focus)
@@ -39,6 +39,13 @@ function M.text(a,x,y,size,value,color,label,rect)
         end
     end
     label(a,x,y,size,value,7,nil,nil,color,M.clip)
+end
+function M.link_at(x,y)
+    local c=M.clip
+    if not c or x<c.x or x>=c.x+c.w or y<c.y or y>=c.y+c.h then return nil end
+    for _,r in ipairs(M.runs) do
+        if r.link and x>=r.x and x<r.x+r.w and y>=r.y and y<r.y+r.size*1.2 then return r.link end
+    end
 end
 local function hit(x,y)
     local nearest,dist

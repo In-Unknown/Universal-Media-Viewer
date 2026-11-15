@@ -1,6 +1,6 @@
 -- Shared mode policy. Keep image detection and image-list counting together.
 local M={extensions={}}
-for ext in ('apng avif bmp dib dpx exr gif hdr heic heif ico j2k jp2 jpe jpeg jpg jxl pam pbm pcx pfm pgm png pnm ppm qoi svg tga tif tiff webp xbm xpm'):gmatch('%S+') do M.extensions[ext]=true end
+for ext in ('apng avif bmp dib dpx exr gif hdr heic heif ico j2k j2c jpc jp2 jpx jpe jpeg jpg jfif jif jfi jxl pam pbm pcx pfm pgm png pnm ppm qoi svg tga tif tiff webp xbm xpm'):gmatch('%S+') do M.extensions[ext]=true end
 function M.image_path(path)
     local ext=tostring(path or ''):gsub('[?#].*$',''):match('%.([^./\\]+)$')
     return ext and M.extensions[ext:lower()] or false
@@ -23,6 +23,14 @@ function M.mode(tracks)
     return 'video'
 end
 function M.current_image() return M.mode()=='image' end
+function M.reveal(path)
+    local utils=require 'mp.utils'
+    if not path or not utils.file_info(path) then return end
+    mp.command_native_async({name='subprocess',playback_only=false,
+        args={'explorer.exe','/select,',(path:gsub('/','\\'))}},function(success,result)
+        if not success or (result and result.status~=0) then mp.msg.warn('Could not reveal file in Explorer') end
+    end)
+end
 function M.image_position()
     local total,current=0,0
     local pos=mp.get_property_number('playlist-pos',-1)

@@ -9,6 +9,8 @@ local title='';local selected,offset=1,0
 local origin={x=0,y=0};local layout
 local draw,close,show
 local bindings={}
+local binding_timer
+local glass=assert(loadfile(mp.find_config_file('script-modules/viewer-menu-glass.lua')))()
 local root=assert(loadfile(mp.find_config_file('script-modules/viewer-menu-items.lua')))()
 local function rect(a,x,y,w,h,c,alpha,r)
     a:new_event();a:pos(0,0);a:an(7);a:append(string.format('{\\bord0\\shad0\\1c&H%s&\\1a&H%02X&}',c,alpha or 0))
@@ -31,13 +33,16 @@ draw=function()
     local h=count*row+pad*2+head
     local x=math.max(8*s,math.min(origin.x,d.w-w-8*s));local y=math.max(8*s,math.min(origin.y,d.h-h-8*s))
     layout={x=x,y=y,w=w,h=h,row=row,pad=pad,head=head,count=count,s=s,offset=offset,items={}}
+    glass.show(layout,d)
     local a=assdraw.ass_new()
-    rect(a,x-2*s,y-2*s,w+4*s,h+4*s,'101010',100,11*s)
-    rect(a,x,y,w,h,'282828',12,9*s)
+    -- Soft outer shadow, translucent charcoal glass and a fine lit rim.
+    for n=4,1,-1 do rect(a,x-n*s,y+(3-n)*s,w+2*n*s,h+2*n*s,'080808',235,9*s+n*s) end
+    rect(a,x,y,w,h,'858585',158,9*s)
+    rect(a,x+s,y+s,w-2*s,h-2*s,'242424',55,8*s)
     if head>0 then text(a,x+16*s,y+head/2+pad,18*s,'‹  '..title);rect(a,x+12*s,y+head+pad,w-24*s,s,'494949',90) end
     for n=1,count do
         local i=n+offset;local item=items[i];local ry=y+pad+head+(n-1)*row
-        if i==selected and not item.disabled then rect(a,x+5*s,ry,w-10*s,row,'505050',45,5*s) end
+        if i==selected and not item.disabled then rect(a,x+5*s,ry,w-10*s,row,'C0C0C0',204,5*s) end
         local c=item.disabled and '888888' or 'EEEEEE'
         if item.checked then text(a,x+16*s,ry+row/2,16*s,'✓','97CE48') end
         local hint=item.children and '›' or item.hint
@@ -55,7 +60,9 @@ local function bind(key,name,fn,options)
     name='viewer-menu-'..name;bindings[#bindings+1]=name;mp.add_forced_key_binding(key,name,fn,options)
 end
 close=function()
+    if binding_timer then binding_timer:kill();binding_timer=nil end
     open=false;overlay:remove()
+    glass.hide()
     for _,name in ipairs(bindings) do mp.remove_key_binding(name) end;bindings={}
     mp.set_property_native('user-data/viewer/context-menu-open',false)
 end
@@ -85,14 +92,15 @@ local function hit(p)
     return row+offset
 end
 show=function()
-    if open then close();return end
+    if open then close() end
     if mp.get_property_native('user-data/mpv/console/open',false) then return end
     local p=mp.get_property_native('mouse-pos') or {x=100,y=100}
     origin={x=p.x,y=p.y};items=root();stack={};title='';selected=0;offset=0;open=true
     mp.set_property_native('user-data/viewer/context-menu-open',true)
     mp.commandv('script-message-to','video_keys','cancel-hold')
     -- Allow other scripts to relinquish their region bindings first.
-    mp.add_timeout(.02,function()
+    binding_timer=mp.add_timeout(.02,function()
+        binding_timer=nil
         if not open then return end
         bind('MBTN_LEFT','click',function(e)
             if e.event~='up' and e.event~='press' then return end
@@ -100,7 +108,7 @@ show=function()
             if not i then close() elseif i==0 then if #stack>0 then back() end else selected=i;activate() end
         end,{complex=true})
         bind('MBTN_LEFT_DBL','double',function() end)
-        bind('MBTN_RIGHT','right-click',close)
+        bind('MBTN_RIGHT','right-click',show)
         bind('ESC','escape',function() mp.commandv('quit') end);bind('UP','up',function() move(-1) end,{repeatable=true})
         bind('DOWN','down',function() move(1) end,{repeatable=true})
         bind('LEFT','back',back);bind('RIGHT','forward',activate);bind('ENTER','enter',activate)
