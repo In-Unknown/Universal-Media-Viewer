@@ -1,56 +1,41 @@
--- Run: mpv.com --no-config --idle=yes --vo=null --script=portable_config/tests/menu-glass.lua
--- Model mpv's filename-based parsed-shader cache, not just files on disk.
-local real_mp=mp
-local directory=debug.getinfo(1,'S').source:sub(2):match('^(.*[/\\])') or './'
-local pid=real_mp.get_property_number('pid')
-local state={vo='gpu-next',list={'user-shader.glsl'},cache={},files={},writes=0}
-local function read(path)
-    local file=assert(io.open(path,'rb'));local source=file:read('*a');file:close();return source
-end
-local glass,shutdown
-local function tests()
-    _G.mp={log=real_mp.log,msg=real_mp.msg,
-        get_property=function() return state.vo end,
-        get_property_number=function(name,default) return name=='pid' and pid or default end,
-        get_property_native=function() return state.list end,
-        set_property_native=function(_,list)
-            state.list=list;state.writes=state.writes+1
-            for _,path in ipairs(list) do
-                if path~='user-shader.glsl' then
-                    state.files[path]=true
-                    state.cache[path]=state.cache[path] or read(path)
-                    state.rendered=state.cache[path]
-                end
-            end
+-- Atomic geometry updates must reuse one shader and preserve unrelated options.
+local real=mp
+local base=mp.get_property('working-directory')..'/portable_config/'
+local shader=base..'shaders/viewer-menu-glass.glsl'
+local state={list={'user.glsl'},opts={['user/exposure']='1.2'},preserve=true,writes=0}
+local shutdown
+local ok,err=xpcall(function()
+    _G.mp={msg=real.msg,
+        find_config_file=function() return shader end,
+        get_property=function() return 'gpu-next' end,
+        get_property_number=function(_,default) return default end,
+        get_property_native=function(name,default)
+            if name=='glsl-shaders' then return state.list end
+            if name=='glsl-shader-opts' then return state.opts end
+            if name=='interpolation-preserve' then return state.preserve end
+            return default
+        end,
+        set_property_native=function(name,value)
+            if name=='glsl-shaders' then state.list=value;state.writes=state.writes+1
+            elseif name=='glsl-shader-opts' then state.opts=value
+            elseif name=='interpolation-preserve' then state.preserve=value end
             return true
         end,
-        register_event=function(_,callback) shutdown=callback end}
-    glass=assert(loadfile(directory..'../script-modules/viewer-menu-glass.lua'))()
+        register_event=function(_,cb) shutdown=cb end}
+    local glass=assert(loadfile(base..'script-modules/viewer-menu-glass.lua'))()
     local d={w=1800,h=1100,ml=154,mr=155,mt=96,mb=72}
-    local layout={x=0,y=100,w=552,h=984,s=2}
-    local first
-    for i,x in ipairs({1000,700,80,900,200,1100,1000,80}) do
-        glass.hide();layout.x=x;glass.show(layout,d)
-        assert(#state.list==2 and state.list[1]=='user-shader.glsl')
-        local expected=string.format('vec2 center = vec2(%.9f, %.9f);',x-154+276,100-96+492)
-        assert(state.rendered:find(expected,1,true),'Renderer reused coordinates from a different menu position')
-        local path=state.list[2]
-        assert(state.rendered==read(path),'An existing shader file was overwritten')
-        if i==1 then first=path elseif i==7 then assert(path==first,'Identical geometry should reuse its immutable source') end
-        local writes=state.writes;glass.show(layout,d);assert(state.writes==writes)
+    local l={x=0,y=100,w=552,h=984,s=2}
+    for _,x in ipairs({1000,700,80,900,200,1100,1000,80}) do
+        l.x=x;glass.show(l,d)
+        assert(math.abs(tonumber(state.opts['viewer-menu-glass/center_x'])-(x-154+276)/1491)<1e-9)
+        assert(state.opts['viewer-menu-glass/enabled']=='1')
+        assert(state.preserve==false)
     end
-    local count=0;for _ in pairs(state.files) do count=count+1 end;assert(count==6)
-    print('PASS eight menu positions match cached shader coordinates; repeated geometry is reused')
-    layout.h=500;glass.show(layout,d)
-    assert(state.rendered:find('250.000000000',1,true))
-    state.vo='null';glass.show(layout,d)
-    assert(#state.list==1 and state.list[1]=='user-shader.glsl')
-    shutdown();shutdown=nil
-    for path in pairs(state.files) do local file=io.open(path,'rb');if file then file:close();error('Temporary shader not removed: '..path) end end
-    print('PASS resized menu, backend fallback, user shader preservation and file cleanup')
-end
-local ok,err=xpcall(tests,debug.traceback)
-if shutdown then pcall(shutdown) end
-_G.mp=real_mp
-if not ok then real_mp.msg.error(err) end
-real_mp.commandv('quit',ok and '0' or '1')
+    assert(state.writes==1 and #state.list==2,'Menu reposition recompiled shaders')
+    assert(state.opts['user/exposure']=='1.2','Unrelated shader setting lost')
+    glass.hide();assert(state.opts['viewer-menu-glass/enabled']=='0' and state.preserve==true)
+    glass.show(l,d);assert(state.writes==1);shutdown()
+end,debug.traceback)
+_G.mp=real
+if ok then print('PASS atomic menu geometry, one shader, restore and user option preservation') else real.msg.error(err) end
+real.add_timeout(.5,function() real.commandv('quit',ok and 0 or 1) end)

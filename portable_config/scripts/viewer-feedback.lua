@@ -46,7 +46,7 @@ render=function()
     local boost_state={active=false}
     if boost>0 and not mp.get_property_native('user-data/viewer/is-image',false) then
         local caption=string.format('%g× 倍速播放中',boost)
-        local measured=text_bounds(caption,18*s,d)
+        local measured=text_bounds(caption,20*s,d)
         local ink_width=measured.x1-measured.x0
         local w,h=78*s+ink_width,42*s
         local x,y=(d.w-w)/2,60*s
@@ -66,7 +66,7 @@ render=function()
             a:append(string.format('{\\bord0\\shad0\\blur0\\1c&HF0F0F0&\\1a&H%02X&}',alpha))
             a:draw_start();a:move_to(tx,ty-7*s);a:line_to(tx+9*s,ty);a:line_to(tx,ty+7*s);a:line_to(tx,ty-7*s);a:draw_stop()
         end
-        text(a,x+61*s-measured.x0,y+h/2,18*s,caption,d)
+        text(a,x+61*s-measured.x0,y+h/2,20*s,caption,d)
         boost_state={active=true,text=caption,levels=levels,x=x,y=y,w=w,h=h,padding_left=17*s,padding_right=17*s}
     end
     if toast and now-toast.start>=toast.duration then toast=nil end
@@ -77,10 +77,10 @@ render=function()
         local eased=1-(1-phase)^3
         local units=0
         for c in toast.text:gmatch('[%z\1-\127\194-\244][\128-\191]*') do units=units+(#c>1 and 1 or .55) end
-        local w,h=math.min(d.w-24*s,math.max(144,units*18+36)*s),42*s
+        local w,h=math.min(d.w-24*s,math.max(144,units*20+36)*s),42*s
         local x,y=-w+(w+16*s)*eased,60*s
         box(a,x,y,w,h,18)
-        text(a,x+18*s,y+h/2,18*s,toast.text,d)
+        text(a,x+20*s,y+h/2,20*s,toast.text,d)
         toast_state={active=true,text=toast.text,x=x,y=y,w=w,h=h,progress=phase}
     end
     mp.set_property_native('user-data/viewer/boost-hud',boost_state)

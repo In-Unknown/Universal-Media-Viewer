@@ -11,23 +11,34 @@
 #include <vector>
 #include <algorithm>
 #include <cstdio>
+#include <cmath>
+#include "viewer-paths.h"
 namespace cover {
 inline std::wstring directory(HMODULE module=nullptr){wchar_t p[32768];GetModuleFileNameW(module,p,32768);PathRemoveFileSpecW(p);return p;}
-inline std::wstring cache(){wchar_t p[MAX_PATH];if(FAILED(SHGetFolderPathW(nullptr,CSIDL_LOCAL_APPDATA,nullptr,0,p)))return L"";std::wstring d=std::wstring(p)+L"\\mpv-viewer\\covers-v2";SHCreateDirectoryExW(nullptr,d.c_str(),nullptr);return d;}
+inline std::wstring cache(){return (viewer_paths::cacheRoot()/L"covers-v2").wstring();}
 inline bool exists(const std::wstring &p){return GetFileAttributesW(p.c_str())!=INVALID_FILE_ATTRIBUTES;}
 inline ULONGLONG now(){FILETIME t;GetSystemTimeAsFileTime(&t);return (ULONGLONG(t.dwHighDateTime)<<32)|t.dwLowDateTime;}
 inline double age(const std::wstring &p){WIN32_FILE_ATTRIBUTE_DATA a;if(!GetFileAttributesExW(p.c_str(),GetFileExInfoStandard,&a))return 1e12;auto t=(ULONGLONG(a.ftLastWriteTime.dwHighDateTime)<<32)|a.ftLastWriteTime.dwLowDateTime;return double(now()-t)/1e7;}
 inline std::wstring key(const std::wstring &file){
+    if(viewer_paths::internal(file))return L"";
     wchar_t full[32768];DWORD n=GetFullPathNameW(file.c_str(),32768,full,nullptr);if(!n||n>=32768)return L"";
     WIN32_FILE_ATTRIBUTE_DATA a;if(!GetFileAttributesExW(full,GetFileExInfoStandard,&a)||(a.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY))return L"";
-    CharLowerBuffW(full,n);std::wstring text=L"internal-content-v3|";text+=full;text+=L"|"+std::to_wstring(a.nFileSizeHigh)+L"|"+std::to_wstring(a.nFileSizeLow)+L"|"+std::to_wstring(a.ftLastWriteTime.dwHighDateTime)+L"|"+std::to_wstring(a.ftLastWriteTime.dwLowDateTime);
+    CharLowerBuffW(full,n);std::wstring text=L"internal-content-v4|";text+=full;text+=L"|"+std::to_wstring(a.nFileSizeHigh)+L"|"+std::to_wstring(a.nFileSizeLow)+L"|"+std::to_wstring(a.ftLastWriteTime.dwHighDateTime)+L"|"+std::to_wstring(a.ftLastWriteTime.dwLowDateTime);
     BCRYPT_ALG_HANDLE algorithm=nullptr;BYTE digest[32];
     if(BCryptOpenAlgorithmProvider(&algorithm,BCRYPT_SHA256_ALGORITHM,nullptr,0)<0)return L"";
     BCRYPT_HASH_HANDLE hash=nullptr;NTSTATUS s=BCryptCreateHash(algorithm,&hash,nullptr,0,nullptr,0,0);
     if(s>=0)s=BCryptHashData(hash,(PUCHAR)text.data(),ULONG(text.size()*2),0);if(s>=0)s=BCryptFinishHash(hash,digest,32,0);if(hash)BCryptDestroyHash(hash);BCryptCloseAlgorithmProvider(algorithm,0);if(s<0)return L"";
     std::wstring out;const wchar_t *hex=L"0123456789abcdef";for(auto b:digest){out+=hex[b>>4];out+=hex[b&15];}return out;
 }
-inline std::wstring kind(const std::wstring &file){wchar_t value[16]=L"video";DWORD size=sizeof(value);std::wstring p=L"Software\\Classes\\";p+=PathFindExtensionW(file.c_str());RegGetValueW(HKEY_CURRENT_USER,p.c_str(),L"mpv-viewer-kind",RRF_RT_REG_SZ,nullptr,value,&size);return !wcscmp(value,L"image")?L"image":!wcscmp(value,L"audio")?L"audio":L"video";}
+inline std::wstring extensionKind(const std::wstring &file){wchar_t value[16]=L"video";DWORD size=sizeof(value);std::wstring p=L"Software\\Classes\\";p+=PathFindExtensionW(file.c_str());RegGetValueW(HKEY_CURRENT_USER,p.c_str(),L"mpv-viewer-kind",RRF_RT_REG_SZ,nullptr,value,&size);return !wcscmp(value,L"image")?L"image":!wcscmp(value,L"audio")?L"audio":L"video";}
+inline std::wstring kind(const std::wstring &file){
+    auto id=key(file);if(!id.empty()){
+        FILE *f=_wfopen((cache()+L"\\"+id+L".kind").c_str(),L"rb");
+        if(f){wchar_t value[16]{};fread(value,sizeof(wchar_t),15,f);fclose(f);
+            if(!wcscmp(value,L"audio")||!wcscmp(value,L"video")||!wcscmp(value,L"image"))return value;}
+    }
+    return extensionKind(file);
+}
 inline std::wstring quote(const std::wstring &s){std::wstring r=L"\"";unsigned slashes=0;for(auto c:s){if(c==L'\\'){++slashes;continue;}r.append(slashes*(c==L'"'?2:1),L'\\');slashes=0;if(c==L'"')r+=L'\\';r+=c;}r.append(slashes*2,L'\\');return r+L"\"";}
 inline DWORD run(const std::wstring &exe,const std::vector<std::wstring> &args,DWORD ms,const std::wstring &output=L""){
     std::wstring line=quote(exe);for(auto &a:args)line+=L" "+quote(a);
@@ -45,6 +56,15 @@ inline DWORD run(const std::wstring &exe,const std::vector<std::wstring> &args,D
     if(job)CloseHandle(job);CloseHandle(input);if(out!=error)CloseHandle(out);CloseHandle(error);return code;
 }
 inline bool write(const std::wstring &p,const void *data,DWORD bytes,bool exclusive=false){HANDLE f=CreateFileW(p.c_str(),GENERIC_WRITE,FILE_SHARE_READ,nullptr,exclusive?CREATE_NEW:CREATE_ALWAYS,0,nullptr);if(f==INVALID_HANDLE_VALUE)return false;DWORD done=0;bool ok=WriteFile(f,data,bytes,&done,nullptr)&&done==bytes;CloseHandle(f);return ok;}
+// The Shell image list needs a stable, real filename per source file. Publish
+// whole ICOs atomically; fallback icons must never overwrite a finished cover.
+inline std::wstring shellIcon(const std::wstring &id){return cache()+L"\\"+id+L".shell.ico";}
+inline bool publishIcon(const std::wstring &source,const std::wstring &target,bool replace){
+    auto temp=target+L"."+std::to_wstring(GetCurrentProcessId())+L"."+std::to_wstring(GetCurrentThreadId())+L".tmp";
+    if(!CopyFileW(source.c_str(),temp.c_str(),FALSE))return false;
+    bool ok=MoveFileExW(temp.c_str(),target.c_str(),replace?MOVEFILE_REPLACE_EXISTING:0)!=0;
+    if(!ok)DeleteFileW(temp.c_str());return ok;
+}
 inline std::wstring readJob(const std::wstring &p){HANDLE f=CreateFileW(p.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,0,nullptr);if(f==INVALID_HANDLE_VALUE)return L"";DWORD size=GetFileSize(f,nullptr),got=0;std::wstring text;if(size>0&&size<65536&&size%2==0){text.resize(size/2);if(!ReadFile(f,text.data(),size,&got,nullptr)||got!=size)text.clear();}CloseHandle(f);return text;}
 inline void kick(const std::wstring &base){
     auto marker=cache()+L"\\worker.launch";
@@ -56,7 +76,7 @@ inline void kick(const std::wstring &base){
     if(CreateProcessW(exe.c_str(),line.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW|BELOW_NORMAL_PRIORITY_CLASS,nullptr,nullptr,&si,&pi)){CloseHandle(pi.hThread);CloseHandle(pi.hProcess);}else DeleteFileW(marker.c_str());
 }
 inline void enqueue(const std::wstring &base,const std::wstring &file,const std::wstring &id){
-    if(id.empty())return;auto stem=cache()+L"\\"+id;
+    if(id.empty()||viewer_paths::internal(file)||viewer_paths::ensure(cache()).empty())return;auto stem=cache()+L"\\"+id;
     if(exists(stem+L".ico")||(exists(stem+L".fail")&&age(stem+L".fail")<300))return;
     auto tmp=stem+L"."+std::to_wstring(GetCurrentProcessId())+L".pending";
     if(write(tmp,file.data(),DWORD(file.size()*2)))MoveFileExW(tmp.c_str(),(stem+L".job").c_str(),MOVEFILE_REPLACE_EXISTING);
@@ -82,11 +102,31 @@ inline bool save(const std::wstring &path,const Pixels &pixels){
 }
 inline HBITMAP bitmap(const Pixels &p){BITMAPINFO bi{};bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);bi.bmiHeader.biWidth=p.w;bi.bmiHeader.biHeight=-LONG(p.h);bi.bmiHeader.biPlanes=1;bi.bmiHeader.biBitCount=32;void *bits=nullptr;HBITMAP b=CreateDIBSection(nullptr,&bi,DIB_RGB_COLORS,&bits,nullptr,0);if(b){memcpy(bits,p.data.data(),p.data.size());auto dst=(BYTE*)bits;for(size_t i=0;i<p.data.size();i+=4)for(int c=0;c<3;c++)dst[i+c]=BYTE(unsigned(dst[i+c])*dst[i+3]/255);}return b;}
 inline bool fromBitmap(HBITMAP bitmap,Pixels &p){BITMAP b{};if(!GetObject(bitmap,sizeof(b),&b)||b.bmWidth<1||b.bmHeight<1||b.bmWidth>4096||b.bmHeight>4096)return false;p.w=b.bmWidth;p.h=b.bmHeight;p.data.resize(p.w*p.h*4);BITMAPINFO bi{};bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);bi.bmiHeader.biWidth=p.w;bi.bmiHeader.biHeight=-LONG(p.h);bi.bmiHeader.biPlanes=1;bi.bmiHeader.biBitCount=32;HDC dc=GetDC(nullptr);bool ok=GetDIBits(dc,bitmap,0,p.h,p.data.data(),&bi,DIB_RGB_COLORS)!=0;ReleaseDC(nullptr,dc);return ok;}
+inline void rounded(Pixels &p){
+    double r=std::min(p.w,p.h)*.16;
+    for(UINT y=0;y<p.h;y++)for(UINT x=0;x<p.w;x++){
+        double dx=std::max({r-(x+.5),x+.5-(p.w-r),0.}),dy=std::max({r-(y+.5),y+.5-(p.h-r),0.});
+        double a=std::max(0.,std::min(1.,r+.5-std::sqrt(dx*dx+dy*dy)));
+        auto &alpha=p.data[(y*p.w+x)*4+3];alpha=BYTE(alpha*a+.5);
+    }
+}
+inline void badge(Pixels &p,const std::wstring &base,const std::wstring &category){
+    if(category==L"image")return;
+    Pixels icon;UINT edge=std::max(8U,UINT(std::min(p.w,p.h)*.25));
+    if(!load(base+L"\\..\\icons\\"+category+L"-256.png",icon,edge))return;
+    UINT left=p.w-icon.w,top=p.h-icon.h;
+    for(UINT y=0;y<icon.h;y++)for(UINT x=0;x<icon.w;x++){
+        auto src=&icon.data[(y*icon.w+x)*4],dst=&p.data[((y+top)*p.w+x+left)*4];
+        double a=src[3]/255.,b=dst[3]/255.,out=a+b*(1-a);
+        for(int c=0;c<3;c++)dst[c]=out?BYTE((src[c]*a+dst[c]*b*(1-a))/out+.5):0;
+        dst[3]=BYTE(out*255+.5);
+    }
+}
 inline bool icons(const std::wstring &png,const std::wstring &output){
     const UINT sizes[]={16,20,24,32,40,48,64,96,128,256};
     std::vector<BYTE> data(6+16*10);auto put16=[&](size_t n,WORD v){memcpy(&data[n],&v,2);};auto put32=[&](size_t n,DWORD v){memcpy(&data[n],&v,4);};put16(2,1);put16(4,10);
     for(size_t n=0;n<10;n++){
-        UINT size=sizes[n];Pixels p;if(!load(png,p,size))return false;UINT stride=((size+31)/32)*4,bytes=40+size*size*4+stride*size;DWORD offset=DWORD(data.size());
+        UINT size=sizes[n];Pixels p;if(!load(png,p,size))return false;rounded(p);UINT stride=((size+31)/32)*4,bytes=40+size*size*4+stride*size;DWORD offset=DWORD(data.size());
         data[n*16+6]=data[n*16+7]=BYTE(size);put16(n*16+10,1);put16(n*16+12,32);put32(n*16+14,bytes);put32(n*16+18,offset);data.resize(offset+bytes);
         BITMAPINFOHEADER h{};h.biSize=40;h.biWidth=size;h.biHeight=size*2;h.biPlanes=1;h.biBitCount=32;h.biSizeImage=size*size*4;memcpy(data.data()+offset,&h,40);
         UINT left=(size-p.w)/2,top=(size-p.h)/2;

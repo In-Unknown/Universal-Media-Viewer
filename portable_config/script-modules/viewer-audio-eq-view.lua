@@ -12,7 +12,7 @@ function M.draw(a,w,h,scale,api)
     local ph=math.min(620*s,h-40*s);local x,y=(w-pw)/2,(h-ph)/2
     M.bounds={x=x,y=y,w=pw,h=ph};local p=M.bounds
     rect(a,0,0,w,h,'000000',140)
-    rect(a,x-4*s,y+4*s,pw+8*s,ph+4*s,'101010',130,10*s)
+    api.style.shadow(a,x,y,pw,ph,9*s,s,.25)
     rect(a,x,y,pw,ph,'FAF8F6',0,9*s)
     add('eq-shell',x,y,pw,ph)
     rect(a,x,y+48*s,pw,s,'EAE8E5',140)
@@ -78,6 +78,7 @@ function M.draw(a,w,h,scale,api)
     local tag=string.format('{\\clip(%g,%g,%g,%g)',clip.x,clip.y,clip.x+clip.w,clip.y+clip.h)
     contents=contents:gsub('{',function() return tag end)
     a.text=a.text:sub(1,start)..contents
+    api.style.scroll(a,clip,M.scroll,M.maxscroll,s)
     if M.maxscroll>0 then
         local th=math.max(38*s,clip.h*clip.h/(clip.h+M.maxscroll))
         rect(a,x+pw-10*s,clip.y+(clip.h-th)*M.scroll/M.maxscroll,6*s,th,'E5E2DE',0,3*s)
@@ -89,7 +90,7 @@ function M.draw(a,w,h,scale,api)
         local dy=anchor.y-dh-5*s
         if dy<clip.y then dy=math.min(y+ph-dh-12*s,anchor.y+anchor.h+5*s) end
         local dx=anchor.x
-        rect(a,dx-2*s,dy+3*s,anchor.w+4*s,dh+2*s,'BABABA',120,10*s)
+        api.style.shadow(a,dx,dy,anchor.w,dh,9*s,s,.22)
         rect(a,dx,dy,anchor.w,dh,'FFFFFF',0,9*s)
         for i,v in ipairs(entries) do
             local value=preset and v[1] or v;local ry=dy+6*s+(i-1)*42*s

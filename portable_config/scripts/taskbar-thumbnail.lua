@@ -26,11 +26,29 @@ int __stdcall DeleteObject(void *);
 int __stdcall SetStretchBltMode(void *,int);
 int __stdcall SetBrushOrgEx(void *,int,int,void *);
 int __stdcall StretchDIBits(void *,int,int,int,int,int,int,int,int,const void *,const TH_BMI *,unsigned int,unsigned long);
+long viewer_taskbar_identity(void *,int,const wchar_t *);
+int viewer_taskbar_name(void *,int,const wchar_t *,wchar_t *,int,wchar_t *,int,int *,wchar_t *,int);
+void viewer_taskbar_name_remove(void *);
+int __stdcall WideCharToMultiByte(unsigned int,unsigned long,const wchar_t *,int,char *,int,const char *,int *);
 ]]
 local u,g,k=ffi.load('user32'),ffi.load('gdi32'),ffi.load('kernel32')
+local shell_group=ffi.load(mp.find_config_file('windows/viewer-taskbar-group-v2.dll'))
 local window,original,owned=nil,nil,{}
 local generation,request,retry,opening=0,nil,nil,nil
 local category='video'
+local kind_ids={video=1,audio=2,image=3}
+local app_ids={video='mpv.Viewer.Video',audio='mpv.Viewer.Audio',image='mpv.Viewer.Image'}
+local group_kind,group_window,group_icon_path
+local last_label_state
+local actual_app_id
+local function wide(path)
+    local n=k.MultiByteToWideChar(65001,0,path,-1,nil,0)
+    local value=ffi.new('wchar_t[?]',n);k.MultiByteToWideChar(65001,0,path,-1,value,n)
+    return value
+end
+local function destroy(icons)
+    for _,icon in ipairs(icons or {}) do u.DestroyIcon(icon) end
+end
 local function hwnd()
     if window and u.IsWindow(window)~=0 then return window end
     local pid=k.GetCurrentProcessId()
@@ -71,7 +89,15 @@ local function make_icon(frame,size)
     g.SelectObject(dc,previous);g.DeleteDC(dc)
     if copied<=0 then g.DeleteObject(bitmap);return end
     local bytes=ffi.cast('unsigned char *',pixels[0])
-    for i=0,size*size-1 do bytes[i*4+3]=255 end
+    local radius=size*.16
+    for y=0,size-1 do for x=0,size-1 do
+        local dx=math.max(radius-(x+.5),x+.5-(size-radius),0)
+        local dy=math.max(radius-(y+.5),y+.5-(size-radius),0)
+        local alpha=math.max(0,math.min(1,radius+.5-math.sqrt(dx*dx+dy*dy)))
+        local i=(y*size+x)*4
+        for c=0,2 do bytes[i+c]=math.floor(bytes[i+c]*alpha+.5) end
+        bytes[i+3]=math.floor(alpha*255+.5)
+    end end
     local maskdata=ffi.new('unsigned char[?]',math.floor((size+15)/16)*2*size)
     local mask=g.CreateBitmap(size,size,1,1,maskdata)
     if mask==nil then g.DeleteObject(bitmap);return end
@@ -81,12 +107,47 @@ local function make_icon(frame,size)
     return icon~=nil and icon or nil
 end
 local function restore()
+    if window then shell_group.viewer_taskbar_name_remove(window) end
     if original and window and u.IsWindow(window)~=0 then
         send(0x80,0,original[1]);send(0x80,1,original[2])
     end
-    for _,icon in ipairs(owned) do u.DestroyIcon(icon) end
+    destroy(owned)
     owned={}
     mp.set_property_native('user-data/viewer/taskbar-thumbnail',{active=false})
+end
+local function utf8(value)
+    local n=k.WideCharToMultiByte(65001,0,value,-1,nil,0,nil,nil)
+    local result=ffi.new('char[?]',n);k.WideCharToMultiByte(65001,0,value,-1,result,n,nil,nil)
+    return ffi.string(result)
+end
+local function update_name()
+    local w=hwnd();local file=mp.get_property('filename','')
+    if not w or file=='' or group_kind~=category then return end
+    local full,label=ffi.new('wchar_t[32768]'),ffi.new('wchar_t[4096]')
+    local width=ffi.new('int[1]')
+    local app_id=ffi.new('wchar_t[128]')
+    local count=shell_group.viewer_taskbar_name(w,kind_ids[category],wide(file),full,32768,label,4096,width,app_id,128)
+    if count<0 then mp.msg.warn('Taskbar group name failed: '..tonumber(count));return end
+    actual_app_id=utf8(app_id)
+    local state={filename=file,full=utf8(full),label=utf8(label),count=count,width=tonumber(width[0]),kind=category,app_id=actual_app_id}
+    local key=state.kind..':'..state.full..':'..state.label..':'..state.width
+    if key~=last_label_state then
+        mp.set_property_native('user-data/viewer/taskbar-label',state);last_label_state=key
+        local thumbnail=mp.get_property_native('user-data/viewer/taskbar-thumbnail')
+        if thumbnail and thumbnail.active then thumbnail.app_id=actual_app_id;mp.set_property_native('user-data/viewer/taskbar-thumbnail',thumbnail) end
+    end
+end
+local function identity()
+    local w=hwnd();if not w then return false end
+    if group_kind==category and group_window==w then return true end
+    local path=mp.find_config_file('icons/groups/'..category..'.ico')
+    if not path then return false end
+    path=path:gsub('/','\\')
+    local result=shell_group.viewer_taskbar_identity(w,kind_ids[category],wide(path..',0'))
+    if result<0 then mp.msg.warn('Taskbar identity failed: '..tonumber(result));return false end
+    group_kind=category;group_window=w;group_icon_path=path
+    update_name()
+    return true
 end
 local function install(small,large,state)
     if not small or not large then
@@ -94,6 +155,7 @@ local function install(small,large,state)
         return false
     end
     if not original then original={ffi.cast('void *',send(0x7F,0) or 0),ffi.cast('void *',send(0x7F,1) or 0)} end
+    local identified=identity()
     local ok_small=send(0x80,0,small)~=nil
     local ok_large=send(0x80,1,large)~=nil
     if not ok_small or not ok_large then
@@ -101,10 +163,13 @@ local function install(small,large,state)
         owned[#owned+1]=small;owned[#owned+1]=large
         return false
     end
-    for _,icon in ipairs(owned) do u.DestroyIcon(icon) end
+    destroy(owned)
     owned={small,large}
     state.active=true
     state.small=tostring(ffi.cast('uintptr_t',small));state.large=tostring(ffi.cast('uintptr_t',large))
+    state.app_id=identified and (actual_app_id or app_ids[category]) or nil
+    state.family_id=identified and app_ids[category] or nil
+    state.group_icon=identified and group_icon_path or nil
     mp.set_property_native('user-data/viewer/taskbar-thumbnail',state)
     return true
 end
@@ -116,9 +181,8 @@ end
 local function file_icon(path,source)
     local small,large=sizes();if not small then return false end
     if not path then return false end
-    local n=k.MultiByteToWideChar(65001,0,path,-1,nil,0)
-    local wide=ffi.new('wchar_t[?]',n);k.MultiByteToWideChar(65001,0,path,-1,wide,n)
-    return install(u.LoadImageW(nil,wide,1,small,small,0x10),u.LoadImageW(nil,wide,1,large,large,0x10),
+    local name=wide(path)
+    return install(u.LoadImageW(nil,name,1,small,small,0x10),u.LoadImageW(nil,name,1,large,large,0x10),
         {kind=category,source=source,path=mp.get_property('path',''),small_size=small,large_size=large})
 end
 local function fallback() return file_icon(mp.find_config_file('icons/'..category..'.ico'),'fallback') end
@@ -139,6 +203,16 @@ local function cancel()
     if opening then opening:kill();opening=nil end
     if retry then retry:kill();retry=nil end
     if request then mp.abort_async_command(request);request=nil end
+end
+local function audio_cover(token)
+    local worker=mp.find_config_file('windows/cover-worker.exe')
+    if not worker then return end
+    local path=mp.get_property('path','')
+    request=mp.command_native_async({name='subprocess',playback_only=false,capture_stdout=true,
+        args={worker,'--icon',path}},function(ok,result)
+        if token~=generation then return end;request=nil
+        if ok and result and result.status==0 and result.stdout~='' then file_icon(result.stdout,'cover') end
+    end)
 end
 local function capture(token,attempt)
     if token~=generation then return end
@@ -186,7 +260,8 @@ mp.register_event('start-file',function()
 end)
 mp.register_event('file-loaded',function()
     cancel();category=media.mode();fallback();local token=generation
-    if category~='audio' then retry=mp.add_timeout(.25,function() retry=nil;capture(token,1) end) end
+    if category=='audio' then audio_cover(token)
+    else retry=mp.add_timeout(.25,function() retry=nil;capture(token,1) end) end
 end)
 local last_scale
 mp.observe_property('display-hidpi-scale','number',function(_,scale)
@@ -194,7 +269,13 @@ mp.observe_property('display-hidpi-scale','number',function(_,scale)
     last_scale=scale
     if changed and mp.get_property_native('vo-configured',false) then
         cancel();fallback();local token=generation
-        if category~='audio' then retry=mp.add_timeout(.25,function() retry=nil;capture(token,1) end) end
+        if category=='audio' then audio_cover(token)
+        else retry=mp.add_timeout(.25,function() retry=nil;capture(token,1) end) end
     end
 end)
+-- Shell decides whether buttons are actually combined. The AppID/relaunch icon
+-- represents the group; WM_SETICON above remains the individual file's cover.
+-- Refresh names/available text width at a modest rate across processes. Only
+-- a changed label is written to Shell; file content icons are never recaptured.
+mp.add_periodic_timer(.75,update_name)
 mp.register_event('shutdown',function() cancel();restore() end)

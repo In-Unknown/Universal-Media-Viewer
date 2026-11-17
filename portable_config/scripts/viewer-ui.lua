@@ -6,6 +6,9 @@ local media=assert(loadfile(mp.find_config_file('script-modules/viewer-media.lua
 local headers=assert(loadfile(mp.find_config_file('script-modules/viewer-metadata.lua')))()
 local video_info=assert(loadfile(mp.find_config_file('script-modules/viewer-video-info.lua')))()
 local info_text=assert(loadfile(mp.find_config_file('script-modules/viewer-info-text.lua')))()
+local contrast=assert(loadfile(mp.find_config_file('script-modules/viewer-contrast.lua')))()
+local spectrum_layout=assert(loadfile(mp.find_config_file('script-modules/viewer-spectrum-layout.lua')))()
+local style=assert(loadfile(mp.find_config_file('script-modules/viewer-style.lua')))()
 local image_zoom=assert(loadfile(mp.find_config_file('script-modules/viewer-image-zoom.lua')))()
 local video_sections,last_info_refresh={},0
 local last_info_key,fade_key
@@ -160,7 +163,7 @@ local function on_left(e)
 end
 update_input=function()
     if audio_mode then
-        mp.remove_key_binding('viewer-left');mp.remove_key_binding('viewer-double');bound=false
+        if bound then mp.remove_key_binding('viewer-left');mp.remove_key_binding('viewer-double');bound=false end
         return
     end
     local d,s,top,bw,bottom=geometry()
@@ -198,10 +201,19 @@ local function rect(a,x,y,w,h,color,alpha,r)
     a:draw_stop()
 end
 local function label(a,x,y,size,value,align,font,maxw,color,clip)
+    if not font then size=style.font(size,select(2,geometry())) end
     a:new_event()
     a:append(string.format('{\\an%d\\pos(%g,%g)\\fs%g\\fn%s\\bord0\\shad0\\1c&H%s&}',align or 5,x,y,size,font or 'Segoe UI',color or 'EEEEEE'))
-    if clip then a:append(string.format('{\\clip(%g,%g,%g,%g)}',clip.x,clip.y,clip.x+clip.w,clip.y+clip.h))
-    elseif maxw then a:append(string.format('{\\clip(%g,%g,%g,%g)}',x,y-size,x+maxw,y+size)) end
+    if info and not image_mode and not font then
+        local p=drawer();local s=select(2,geometry())
+        local opacity=p and .76*clamp((x-p.x+80*s)/(p.w+80*s),0,1)^.55 or 0
+        a:append(contrast.tags(x,y,size,color or 'EEEEEE',opacity))
+    end
+    -- Keep the text viewport vertically clipped, but leave a horizontal gutter
+    -- for the diffuse shadow at the first character of each row.
+    local gutter=info and not image_mode and not font and size*.9 or 0
+    if clip then a:append(string.format('{\\clip(%g,%g,%g,%g)}',clip.x-gutter,clip.y,clip.x+clip.w+gutter,clip.y+clip.h))
+    elseif maxw then a:append(string.format('{\\clip(%g,%g,%g,%g)}',x-gutter,y-size,x+maxw+gutter,y+size)) end
     a:append(mp.command_native({'escape-ass',tostring(value or '')}))
 end
 local function glyph(a,x,y,size,value,color)
@@ -264,8 +276,11 @@ local function draw_video_drawer(a,p,s)
     end
     label(a,p.x+24*s,p.y+p.header/2,25*s,'信息',4)
     if info_text.selected() then label(a,p.x+p.w-24*s,p.y+p.header/2,14*s,'Ctrl+C 复制',6,nil,nil,'CCCCCC') end
-    local clip={x=p.x+24*s,y=p.y+p.header+8*s,w=p.w-48*s,h=math.max(0,p.h-p.header-24*s)}
+    local chart=spectrum_layout.bounds(p,s);chart.dw=d.w;chart.dh=d.h
+    local clip={x=p.x+24*s,y=p.y+p.header+8*s,w=p.w-48*s,h=math.max(0,chart.content_bottom-p.y-p.header-8*s)}
+    mp.set_property_native('user-data/viewer/video-spectrum',chart)
     info_text.begin(clip)
+    local content_start=#a.text
     local y=clip.y-drawer_scroll
     local cellw=(clip.w-20*s)/2
     local labelsize,valuesize=16*s,18*s
@@ -300,6 +315,7 @@ local function draw_video_drawer(a,p,s)
     end
     local maxscroll=math.max(0,y+drawer_scroll-clip.y-clip.h)
     drawer_scroll=clamp(drawer_scroll,0,maxscroll)
+    style.fade_content(a,content_start,clip,drawer_scroll>0,drawer_scroll<maxscroll-.5,32*s)
     mp.set_property_native('user-data/viewer/drawer-scroll-max',maxscroll)
     local selection=info_text.value()
     local publish_key=table.concat({key,drawer_scroll,selection,last_info_refresh},':')
@@ -345,6 +361,7 @@ local function draw_drawer(a,p,s)
     local content_height=y+drawer_scroll-clip.y+12*s
     local maxscroll=math.max(0,content_height-clip.h)
     drawer_scroll=clamp(drawer_scroll,0,maxscroll)
+    style.scroll(a,clip,drawer_scroll,maxscroll,s)
     mp.set_property_native('user-data/viewer/drawer-scroll-max',maxscroll)
     if mp.get_property_native('user-data/viewer/debug-info',false) then
         mp.set_property_native('user-data/viewer/image-info',{text_runs=info_text.runs,clip=clip})
@@ -356,26 +373,13 @@ local function draw_drawer(a,p,s)
 end
 render=function()
     if audio_mode then ui:remove();matte:remove();fade:remove();fade_key=nil;return end
+    contrast.sample(info and not image_mode,render)
     local render_started=mp.get_time()
     render_count=render_count+1
     local d,s,top,bw,bottom=geometry()
     if d.w<=0 or d.h<=0 then return end
     local a,m=assdraw.ass_new(),assdraw.ass_new()
-    -- Image borders already use mpv's native background-color. A separate ASS
-    -- matte follows old OSD bounds and can cover the moving image a frame late.
-    if image_mode then
-        if matte.data~='' then matte:remove();matte.data='' end
-    else
-        local reserved_top=0
-        local x1=clamp(d.ml or 0,0,d.w);local x2=clamp(d.w-(d.mr or 0),0,d.w)
-        local y1=clamp(d.mt or 0,reserved_top,d.h-bottom);local y2=clamp(d.h-(d.mb or 0),reserved_top,d.h-bottom)
-        rect(m,0,reserved_top,d.w,y1-reserved_top,BG)
-        rect(m,0,y2,d.w,d.h-bottom-y2,BG)
-        rect(m,0,y1,x1,y2-y1,BG);rect(m,x2,y1,d.w-x2,y2-y1,BG)
-        if matte.data~=m.text or matte.res_x~=d.w or matte.res_y~=d.h then
-            matte.res_x=d.w;matte.res_y=d.h;matte.data=m.text;matte:update()
-        end
-    end
+    if matte.data~='' then matte:remove();matte.data='' end
     local showtop=top>0 and top_visible()
     if showtop then
         if image_mode then rect(a,0,0,d.w,top,BG)
@@ -486,6 +490,8 @@ mp.register_script_message('volume',function(amount)
     if audio_mode then mp.commandv('script-message-to','viewer_audio','wheel',amount);return end
     if image_mode then return end
     if in_drawer(mouse.x,mouse.y) then
+        local graph=mp.get_property_native('user-data/viewer/video-spectrum')
+        if graph and in_box(mouse.x,mouse.y,graph) then mp.commandv('script-message-to','viewer_video_spectrum','wheel',amount);return end
         local s=select(2,geometry())
         drawer_scroll=clamp(drawer_scroll-(tonumber(amount) or 0)*12*s,0,mp.get_property_number('user-data/viewer/drawer-scroll-max',0))
         render();return
@@ -493,6 +499,14 @@ mp.register_script_message('volume',function(amount)
     mp.set_property_number('volume',clamp(mp.get_property_number('volume',0)+(tonumber(amount) or 0),0,mp.get_property_number('volume-max',100)))
     volume_until=mp.get_time()+1.8
     mp.commandv('script-message-to','modernz','osc-show');update_input();render()
+end)
+mp.register_script_message('escape',function()
+    if mp.get_property_native('user-data/viewer/context-menu-open',false) then mp.commandv('script-message-to','viewer_menu','close')
+    elseif audio_mode then mp.commandv('script-message-to','viewer_audio','escape')
+    elseif info then toggle_info()
+    elseif volume_until>0 then volume_until=0;render()
+    elseif mp.get_property_native('fullscreen') then mp.set_property_native('fullscreen',false)
+    else mp.commandv('quit') end
 end)
 mp.register_script_message('toggle-info',toggle_info)
 mp.register_script_message('toggle-window-size',toggle_window_size)
@@ -576,6 +590,7 @@ mp.observe_property('user-data/viewer/context-menu-open','bool',function(_,visib
     if visible then volume_until=0;dragging=nil;image_zoom.cancel() end
     update_input();render()
 end)
+mp.add_periodic_timer(1/30,function() if info and not image_mode and not audio_mode and contrast.moving() then render() end end)
 local last_top,last_vol
 mp.add_periodic_timer(.1,function()
     if image_mode or audio_mode then return end

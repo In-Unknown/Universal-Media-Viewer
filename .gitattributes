@@ -3,3 +3,8 @@ portable_config/windows/Icaros-3.3.6/** -text whitespace=-trailing-space,-blank-
 portable_config/windows/resvg-0.50/** -text whitespace=-trailing-space,-blank-at-eof
 portable_config/windows/resvg-shell/** -text whitespace=-trailing-space,-blank-at-eof
 task-records/** -text whitespace=-trailing-space,-blank-at-eof
+
+# Preserve imported dependencies, including pinned byte-level hashes.
+portable_config/windows/third-party/** -text whitespace=-trailing-space,-blank-at-eof
+portable_config/windows/ncmdump/** -text whitespace=-trailing-space,-blank-at-eof
+portable_config/windows/ffmpeg-headers/** -text whitespace=-trailing-space,-blank-at-eof

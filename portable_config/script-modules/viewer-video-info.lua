@@ -1,5 +1,6 @@
 -- File facts only. No renderer, output device, cache or per-frame counters.
 local utils=require 'mp.utils'
+local source=assert(loadfile(mp.find_config_file('script-modules/viewer-media-source.lua')))()
 local M={}
 local function container(path,format)
     local ext=(path:gsub('%?.*$',''):match('%.([^./\\]+)$') or ''):lower()
@@ -47,10 +48,12 @@ function M.read()
     local bytes=file and file.size or mp.get_property_number('file-size')
     section('文件')
     row('文件名',mp.get_property('filename'))
-    row('容器格式',container(path,mp.get_property('file-format','')))
+    local format=mp.get_property('file-format','')
+    row('容器格式',source.container(path,format) or container(path,format))
     if bytes then row('文件大小',utils.format_bytes_humanized(bytes)) end
     if duration then row('时长',string.format('%02d:%02d:%06.3f',math.floor(duration/3600),math.floor(duration/60)%60,duration%60)) end
-    if bytes and duration and duration>0 then row('平均总码率',bitrate(bytes*8/duration)) end
+    local media_bytes=source.adapted(path) and mp.get_property_number('file-size') or bytes
+    if media_bytes and duration and duration>0 then row('平均总码率',bitrate(media_bytes*8/duration)) end
     if file and file.mtime then row('修改时间',os.date('%Y-%m-%d %H:%M:%S',file.mtime)) end
     local metadata=mp.get_property_native('metadata') or {}
     local normalized={};for k,v in pairs(metadata) do normalized[k:lower()]=v end

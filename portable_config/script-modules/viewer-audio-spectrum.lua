@@ -1,9 +1,12 @@
--- Rolling +/-15 second view. Decode small reusable tiles asynchronously;
--- scrolling crops cached pictures, never spawns a decoder on the render loop.
+-- Multi-resolution sample-aligned tiles. A new viewport refines asynchronously
+-- while the renderer keeps the best already decoded data at every position.
 local utils=require 'mp.utils'
-local M={path=nil,duration=0,rate=48000,tiles={},jobs={},running=0,generation=0,revision=0,errors=0,position=0}
-local tile_seconds,pixels_per_second=15,32
-local prefix=utils.join_path(os.getenv('TEMP'),'mpv-spectrum-'..mp.get_property_number('pid')..'-')
+local tools=assert(loadfile(mp.find_config_file('script-modules/viewer-tools.lua')))()
+local source=assert(loadfile(mp.find_config_file('script-modules/viewer-media-source.lua')))()
+local M={path=nil,duration=0,rate=48000,tiles={},jobs={},running=0,generation=0,revision=0,errors=0,position=0,span=15}
+local viewport,grid_key
+local paths=assert(loadfile(mp.find_config_file('script-modules/viewer-paths.lua')))()
+local prefix=paths.file('mpv-spectrum-'..mp.get_property_number('pid')..'-')
 local files,serial={},0
 local function cancel()
     M.generation=M.generation+1
@@ -11,68 +14,148 @@ local function cancel()
     M.jobs={};M.running=0
 end
 function M.set(item,release)
-    if M.path==item.path then M.duration=item.duration or M.duration;return end
+    local t=mp.get_property_native('current-tracks/audio') or {}
+    if M.path==item.path and M.audio_id==t.id then M.duration=item.duration or M.duration;return end
     cancel()
     for _,t in pairs(M.tiles) do if release then release(t.path) end;os.remove(t.path) end
-    M.path=item.path;M.duration=item.duration or 0;M.tiles={};M.rate=48000;M.errors=0
-    local t=mp.get_property_native('current-tracks/audio') or {}
-    M.rate=math.min(48000,tonumber(t['demux-samplerate']) or 48000)
+    M.path=item.path;M.duration=item.duration or 0;M.tiles={};M.rate=48000;M.errors=0;M.span=15;grid_key=nil;viewport=nil
+    M.input=item.input or source.input(item.path)
+    M.target_step=nil;M.target_height=nil
+    M.audio_id=t.id;M.has_audio=t.id~=nil;M.audio_index=tonumber(t['ff-index'])
+    M.rate=tonumber(t['demux-samplerate']) or 48000
+    if M.rate<=0 then M.rate=48000 end
 end
 function M.stop()
     cancel();for k,t in pairs(M.tiles) do if not t.ready then M.tiles[k]=nil end end
 end
 function M.clear() M.stop();M.path=nil;M.tiles={} end
-local function request(index,changed)
-    local start=index*tile_seconds;local length=math.min(tile_seconds,M.duration-start)
+function M.zoom(delta,release)
+    -- Keep one-second detents at normal scales, then refine to tenths and
+    -- hundredths. Round on this decimal grid so the header never accumulates
+    -- floating-point noise and both audio/video stop at exactly +/- 0.01 s.
+    local span=M.span
+    local direction=delta<0 and -1 or 1
+    for _=1,math.abs(delta) do
+        local probe=span+(direction<0 and -1e-7 or 1e-7)
+        local step=probe>=1 and 1 or probe>=.1 and .1 or .01
+        span=math.max(.01,math.min(math.max(15,M.duration/2),math.floor((span+direction*step)*100+.5)/100))
+    end
+    if span==M.span then return end
+    M.span=span;M.revision=M.revision+1
+end
+local function request(index,spec,changed)
+    local start_sample=index*spec.columns*spec.samples
+    local start=start_sample/M.rate;local length=math.min(spec.columns*spec.samples/M.rate,M.duration-start)
     if length<=0 then return end
     serial=serial+1;local path=prefix..serial..'.png';files[#files+1]=path
-    local tile={index=index,start=start,duration=length,path=path,ready=false,used=mp.get_time()}
-    M.tiles[index]=tile;M.running=M.running+1
-    local width=math.max(2,math.floor(length*pixels_per_second+.5))
-    local graph=string.format('[0:a:0]aresample=%d,showspectrumpic=s=%dx180:legend=disabled:scale=log:fscale=log:color=intensity:drange=90[out]',M.rate,width)
-    local args={'ffmpeg','-v','error','-nostdin','-y','-threads','1','-ss',tostring(start),'-t',tostring(length),'-i',M.path,
-        '-filter_complex_threads','1','-filter_complex',graph,'-map','[out]','-frames:v','1','-threads','1',path}
+    local width=math.max(2,math.ceil(length*M.rate/spec.samples-1e-7))
+    local tile={index=index,start=start,duration=width*spec.samples/M.rate,finish=start+length,path=path,ready=false,used=mp.get_time(),height=spec.height,grid=spec.key}
+    M.tiles[spec.key..':'..index]=tile;M.running=M.running+1
+    -- One decode supplies both frequency energy and real per-column RMS dBFS.
+    local samples=spec.samples
+    tile.level_step=samples/M.rate
+    local stream=M.audio_index and ('0:'..M.audio_index) or '0:a:0'
+    -- Warm the codec before analysis, and the FFT on both sides of each tile.
+    -- All offsets stay on the sample/column grid so cropping preserves identity.
+    local guard=math.ceil(math.max(8192,M.rate*.15)/samples)
+    local before=math.min(guard,math.floor(start_sample/samples))
+    local analysis_sample=start_sample-before*samples
+    local decode_sample=math.max(0,analysis_sample-M.rate)
+    local trim=analysis_sample-decode_sample
+    local columns=width+before+guard
+    local total=columns*samples
+    local graph=string.format('[%s]aresample=%d,atrim=start_sample=%d,asetpts=PTS-STARTPTS,apad=whole_len=%d,atrim=end_sample=%d,asplit[spec][level];[spec]showspectrumpic=s=%dx%d:legend=disabled:scale=log:fscale=log:color=intensity:drange=90,crop=%d:%d:%d:0[out];[level]atrim=start_sample=%d:end_sample=%d,asetpts=PTS-STARTPTS,asetnsamples=n=%d:p=0,astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=RMS_level,ametadata=mode=print:key=lavfi.astats.Overall.RMS_level:file=-[stats]',stream,M.rate,trim,total,total,columns,spec.height,width,spec.height,before,before*samples,(before+width)*samples,samples)
+    local args={tools.ffmpeg,'-v','error','-nostdin','-y','-threads','1','-ss',string.format('%.12f',decode_sample/M.rate),'-t',string.format('%.12f',(trim+total)/M.rate),'-i',M.input,
+        '-filter_complex_threads','1','-filter_complex',graph,'-map','[out]','-frames:v','1','-threads','1',path,'-map','[stats]','-f','null','NUL'}
     local epoch=M.generation;local id
     id=mp.command_native_async({name='subprocess',args=args,playback_only=false,capture_stdout=true,capture_stderr=true},function(ok,r)
-        if epoch~=M.generation then return end
+        if epoch~=M.generation then os.remove(path);return end
         M.jobs[id]=nil;M.running=math.max(0,M.running-1)
         tile.ready=ok and r and r.status==0;tile.failed=not tile.ready
+        tile.levels={}
+        if tile.ready then
+            for value in (r.stdout or ''):gmatch('lavfi%.astats%.Overall%.RMS_level=([^\r\n]+)') do
+                tile.levels[#tile.levels+1]=tonumber(value) or -math.huge
+            end
+        end
         if tile.failed then M.errors=M.errors+1;mp.msg.warn('Spectrum tile: '..tostring(r and r.stderr or 'decode failed')) end
         M.revision=M.revision+1;if changed then changed() end
     end)
     M.jobs[id]=true
 end
-function M.ensure(position,changed,release)
-    if not M.path or M.duration<=0 then return end
+function M.ensure(position,changed,release,bounds)
+    if not M.path or M.duration<=0 or not M.has_audio or not tools.available() then return end
     M.position=position
+    if bounds and bounds.w and bounds.w>0 then viewport=bounds end
+    local spec={samples=math.max(1,math.floor(viewport and M.rate*2*M.span/math.floor(viewport.w) or M.rate/32)),
+        columns=viewport and math.max(512,math.ceil(viewport.w/4)) or 480,
+        height=viewport and math.max(32,math.floor((viewport.h-4)*.56)) or 180}
+    spec.key=spec.samples..':'..spec.columns..':'..spec.height
+    if grid_key~=spec.key then
+        M.stop();grid_key=spec.key;M.revision=M.revision+1
+    end
+    M.target_step=spec.samples/M.rate;M.target_height=spec.height
+    local tile_seconds=spec.samples*spec.columns/M.rate
     local current=math.max(0,math.floor(position/tile_seconds))
-    for _,i in ipairs({current,current+1,current-1,current+2,current-2}) do
+    local radius=math.ceil(M.span/tile_seconds)+1
+    local indices={current}
+    for n=1,radius do indices[#indices+1]=current+n;indices[#indices+1]=current-n end
+    for _,i in ipairs(indices) do
         if i>=0 and i*tile_seconds<M.duration then
-            local tile=M.tiles[i]
+            local tile=M.tiles[spec.key..':'..i]
             if tile then tile.used=mp.get_time()
-            elseif M.running<2 then request(i,changed) end
+            elseif M.running<2 then request(i,spec,changed) end
         end
     end
     -- At most the local neighborhood remains decoded. Revisiting a distant
     -- position regenerates bounded tiles rather than retaining a whole album.
+    local retained={}
     for index,t in pairs(M.tiles) do
-        if math.abs(index-current)>3 and (t.ready or t.failed) then
+        if (t.finish<position-3*M.span or t.start>position+3*M.span) and (t.ready or t.failed) then
             if release then release(t.path) end;os.remove(t.path);M.tiles[index]=nil
-        end
+        elseif t.ready or t.failed then retained[#retained+1]={key=index,tile=t} end
     end
+    table.sort(retained,function(a,b) return a.tile.used>b.tile.used end)
+    for i=25,#retained do
+        local entry=retained[i]
+        if release then release(entry.tile.path) end;os.remove(entry.tile.path);M.tiles[entry.key]=nil
+    end
+end
+function M.refining(position)
+    if not M.has_audio or not M.target_step then return false end
+    local cursor=math.max(0,position-M.span);local last=math.min(M.duration,position+M.span)
+    local fine={}
+    for _,tile in pairs(M.tiles) do
+        if tile.ready and tile.grid==grid_key then fine[#fine+1]=tile end
+    end
+    table.sort(fine,function(a,b) return a.start<b.start end)
+    for _,tile in ipairs(fine) do
+        if tile.start<=cursor+1e-6 and tile.finish>cursor then cursor=tile.finish end
+        if cursor>=last-1e-6 then return false end
+    end
+    return cursor<last-1e-6
 end
 function M.visible(position)
     local out={}
     for _,tile in pairs(M.tiles) do
-        if tile.ready and tile.start<position+15 and tile.start+tile.duration>position-15 then out[#out+1]=tile end
+        if tile.ready and tile.start<position+M.span and tile.finish>position-M.span then out[#out+1]=tile end
     end
-    table.sort(out,function(a,b) return a.start<b.start end)
+    table.sort(out,function(a,b)
+        -- A completed current-view tile supersedes every fallback, including
+        -- a finer cached tile that is now too dense for this zoom level.
+        if (a.grid==grid_key)~=(b.grid==grid_key) then return b.grid==grid_key end
+        if a.level_step~=b.level_step then return a.level_step>b.level_step end
+        if a.height~=b.height then return a.height<b.height end
+        return a.start<b.start
+    end)
     return out
 end
 function M.status(position)
     local count=0;for _ in pairs(M.tiles) do count=count+1 end
-    return {position=position,start=position-15,finish=position+15,duration=30,frequency_max=M.rate/2,
-        tiles=count,ready=#M.visible(position),running=M.running,revision=M.revision,errors=M.errors}
+    return {position=position,start=position-M.span,finish=position+M.span,duration=M.span*2,frequency_max=M.rate/2,
+        tiles=count,ready=#M.visible(position),running=M.running,revision=M.revision,errors=M.errors,
+        has_audio=M.has_audio,level_unit='dBFS',level_measure='RMS',level_columns=(M.visible(position)[1] and #(M.visible(position)[1].levels or {})) or 0,
+        target_step=M.target_step,target_height=M.target_height,refining=M.refining(position),pixel_width=viewport and math.floor(viewport.w) or 0}
 end
 mp.register_event('shutdown',function() cancel();for _,path in ipairs(files) do os.remove(path) end end)
 return M

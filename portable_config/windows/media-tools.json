@@ -1,0 +1,11 @@
+{
+  "version": "8.1.2-full_build-www.gyan.dev",
+  "url": "https://github.com/GyanD/codexffmpeg/releases/download/8.1.2/ffmpeg-8.1.2-full_build.zip",
+  "archiveBytes": 266085149,
+  "archiveSha256": "b8cdefab5f50590a076c27c2b56b0294a0e6154faded28ba1ba05ebc4f801f57",
+  "archiveRoot": "ffmpeg-8.1.2-full_build",
+  "files": [
+    {"name": "ffmpeg.exe", "bytes": 242496512, "sha256": "ad8f211bc894755e0061c55ab280ae00e8d3d4f15a8cc4372b24cfa247b5942e"},
+    {"name": "ffprobe.exe", "bytes": 242291712, "sha256": "9df3b0b5275e830961df6d94e1f7a71121a7abd5ff708e9fec8a0b6084a55015"}
+  ]
+}

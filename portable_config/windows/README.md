@@ -5,30 +5,33 @@ independently rasterized at 16, 20, 24, 32, 40, 48, 64, 96, 128, 192 and 256 px.
 ICO uses DIB entries below 256 px for Windows extraction compatibility and PNG
 at 256 px. `node ../icons/build-icons.cjs` requires `sharp`.
 
-`media-shell-v4.dll` supplies per-file content icons in small/list/details views.
+`media-shell-v10.dll` supplies per-file content icons and media thumbnails.
 An uncached icon request immediately returns the supplied category icon and
 queues the file for `cover-worker.exe`. The worker publishes an atomic PNG/ICO
-pair and sends `SHCNE_UPDATEITEM` for that file only. The icon location includes
-the source path/size/mtime hash and pending/ready state; different files cannot
-share a category-wide icon cache entry. Source edits invalidate the content.
+pair. Each source has a stable, real `<hash>.shell.ico` path, initially containing
+the category icon. After replacing it atomically, the worker uses `SHUpdateImageW`
+to invalidate that exact system image-list entry, then sends `SHCNE_UPDATEITEM`
+for the file and up to eight parent directories. UPDATEITEM alone did not refresh
+cached small icons in actual Explorer windows. Source edits change the hash.
 No media decoding or wait for decoding occurs inside an icon callback.
 
-The cache is `%LOCALAPPDATA%\mpv-viewer\covers-v2`. It is maintained near a
+The cache is `portable_config/cache/covers-v2` inside this installation. It is maintained near a
 512 MiB limit, with oldest generated entries removed during maintenance. Failed
 extractions are negatively cached for five minutes (source edits retry at once).
 One on-demand queue worker and at most two concurrent extraction jobs bound CPU
-load. Cached small-icon callbacks measured 0.56 ms and cold queuing 2.51 ms on
-the local fixture; these are callback times, not full-folder benchmark promises.
+load. Cache accounting includes both content ICOs and the stable Shell ICOs,
+including category-only files without embedded artwork.
 
 Build (MinGW x64):
 
 ```
-g++ -shared -O2 -static -o media-shell-v4.dll media-icon.cpp -lole32 -luuid -lshlwapi -lshell32 -ladvapi32 -lwindowscodecs -lbcrypt -lgdi32
-g++ -municode -O2 -static -o cover-worker.exe cover-worker.cpp -lole32 -luuid -lshlwapi -lshell32 -ladvapi32 -lwindowscodecs -lbcrypt -lgdi32
+./build-shell.ps1
+./build-association-guard.ps1
 ```
 
 Run `python sync-formats.py` after changing mpv's configured extensions. Then run
-`install-shell.ps1` in PowerShell. It preserves unrelated app defaults, adds
+root `mpv-register.bat` (the single maintained repair entry). It repairs supported
+defaults, adds
 Open With entries and application capabilities, and configures per-extension
 icons/thumbnail providers. COM registration in HKLM requires administrator
 rights. The recovery adapter requests IInitializeWithItem/File and uses
@@ -40,23 +43,189 @@ PNGs are decoded by the adapter. Native raster/SVG providers remain unchanged.
 Virtual items without a filesystem path are outside this recovery adapter's
 scope. Do not move this folder without rerunning installation.
 
+`install-shell.ps1 -SmallIconsOnly` repairs just the icon COM registration and
+IconHandler associations, without changing default applications or thumbnail
+providers. Handlers are registered on supported extensions and their
+SystemFileAssociations keys as well as mpv ProgIDs. This covers files whose
+UserChoice still names another application (verified with JFIF and FLAC).
+Registration requires administrator rights; both COM registry hives are set.
+Both active providers are in v10; the repair entry removes obsolete owned COM
+registrations without trying to unload old DLLs from Explorer.
+
+Verification: `tests/shell-small-covers.py` requests cold files through the real
+Shell association, waits for the background queue without prewarming, and
+compares SHGetFileInfo small-icon pixels with the actual covers for PNG, JFIF,
+MP4, MP3 and FLAC. `tests/shell-covers.py` also checks audio-only MP4 type,
+album cover pixels and nested-folder thumbnails. Actual Explorer details/list/
+16-pixel small-icon screenshots and the cold-to-ready transition are archived in
+`task-records/2026-11-17-explorer-small-covers/verification/`.
+
 All format capabilities now advertise the existing `io.mpv.file` ProgID. Legacy
 category ProgIDs keep their commands and handlers for any already chosen defaults
-but are removed from duplicate Open With advertising. The per-user Windows
-`NoNewAppAlert` policy suppresses new-application notifications; mpv's per-format
-association toasts are acknowledged. This does not disable UserChoice protection
-or invent default choices for formats the user has never selected. A Windows
+but are removed from duplicate Open With advertising. The player no longer sets
+the global `NoNewAppAlert` policy or maintains association-notification flags.
+The default-setting wrapper preserves those flags around upstream calls. A Windows
 ShellExecute test opens JPG/PNG directly in mpv before and after registration,
 and the JPG UserChoice/Hash remains unchanged.
 
 Original registry values are recorded in local `shell-state.json` before writes.
 `install-shell.ps1 -Restore` restores only values still matching this installation.
-The optional `-RepairDefaultsFor jfif` backs up the old choice before attempting
-normal removal. If Windows denies it, choose **Open with → Choose another app →
-mpv → Always use this app**. Registering a ProgID does not override a protected
-UserChoice, and the installer does not fabricate association hashes or alter
-that protection. Old `.reg` files are reference backups; reimporting a protected
-choice may not restore its hash validity.
+The optional `-RepairDefaultsFor jfif` calls the shared, pinned PS-SFTA backend
+and verifies the actual Shell executable. Previous UserChoice values are not
+backed up. Root `mpv-register.bat` runs repair once and removes the former
+background startup. No association maintenance process remains running afterward.
+Policy, registry maintenance and third-party hash logic are separate modules.
+See [media sources and association maintenance](../MEDIA-SOURCES.md) for the
+contract, status paths, failure handling and verified Windows version.
+
+## Player overhaul integration
+
+The active small-icon adapter is `media-shell-v10.dll`, CLSID
+`{4B7D7498-6034-44AC-A25B-2611E953BC74}`. The same DLL provides thumbnails,
+CLSID `{ADC48BB8-4AC5-40A2-B84D-132DC3E4B457}`.
+New class identities avoid requiring
+Explorer to unload a previously cached class. Do not delete older loaded DLLs.
+Content keys use `internal-content-v4`; cached `.kind` records reflect actual
+streams, including audio-only MP4. Audio/video thumbnail badges use the supplied
+category vectors; `TypeOverlay` suppresses the previous Windows application badge.
+Parent notifications refresh nested-folder views; Windows still chooses whether
+a folder previews its immediate children, rather than recursively finding media.
+
+`viewer-window-style-v5.dll` uses DWM corners on Windows 11. Windows 10 uses a
+rounded window region and a transparent, nonactivating Gaussian shadow window.
+The shadow moves synchronously with window position messages without regenerating
+its pixels. Its inner cutout follows the owner's rounded outline. It recreates
+its surface on size/DPI changes, hides when minimized/fullscreen, and releases
+GDI objects on destruction. A DPI-scaled 16-logical-pixel corner hit zone keeps
+diagonal resizing reachable inside the rounded region; fullscreen/maximized
+windows skip this override. Previous DLLs may remain loaded by already-open
+players; newly launched players use v4.
+
+```
+gcc -shared -O2 -static -o viewer-window-style-v5.dll viewer-window-style.c -ldwmapi -lgdi32 -luser32
+g++ -std=c++17 -municode -O2 -static -I ffmpeg-headers -o decode-scan-v3.exe decode-scan.cpp -lwinhttp
+```
+
+`decode-scan-v3.exe` loads the bundled Icaros FFmpeg 8 DLLs and checks their ABI
+major versions. Official public-header provenance and license are retained in
+`ffmpeg-headers/`. A low-priority, two-thread decoder records damaged-frame
+flags, corrupt packets and decode failures with media-relative timestamps.
+JSONL evidence is retained under `../cache/decode-health`; the UI aggregates it
+into 16384 time bins on the actual seek track, below its handle. Colors interpolate
+transparent → yellow → red → magenta (#DF00FF). This severity mapping is an application policy,
+not a codec-independent measurement of the percentage of corrupted pixels.
+Unknown/unreadable/zero-frame results are not reported as healthy. Damage that a
+decoder conceals without reporting flags cannot be inferred from these records.
+
+Each player scans to a unique temporary path and publishes completed evidence
+atomically. Cache signatures include path, size, modification time and version.
+Completed entries are pruned toward 256 MiB / 128 files when publishing a scan;
+one active large scan can exceed that target. Files without a local path are not
+scanned. Switching files cancels the previous helper. The scan may take substantial
+time for long or complex video; playback does not wait for it.
+
+The v3 helper accepts input/output, optional total duration, or start/length and
+optional total duration. Seeking starts at
+most one additional local scan (five seconds before to fifteen seconds after
+the playhead), while the background scan continues. Actual coverage intervals
+are merged; already covered seeks reuse results. Cache signatures use health-v8.
+Tooltip text lists reported error types only when present. Loaded, unchecked
+intervals are hatched; loaded, checked intervals have a faint track. Unloaded
+intervals have a lighter translucent gray track. Playback progress and known damage
+remain visible independently of that cache. Completed inspection means only
+that the decoder has finished checking, not that every possible defect is known.
+
+Decoded frames and packet durations now also detect missing-frame timestamp
+intervals (mask 128). Explicit long VFR frame durations are respected. The total
+duration from the player prevents a shorter video stream from hiding a missing
+tail when audio continues. Leading, middle and trailing holes are recorded;
+an unavailable/zero-frame decode is never called healthy. Gap detection needs
+usable timestamps/durations; malformed timelines remain a limitation.
+
+`viewer-recovery.lua` enables file-local tolerant video/audio decoding and output
+of corrupt-but-decodable video. Only files with detected video holes receive an
+FPS filter at their reported frame rate; it gives the actual media timeline
+frames at otherwise missing timestamps, with leading/tail padding as needed.
+The UI shows a dark-red (#600000) damaged-media placeholder only within confirmed holes,
+while decodable partial pictures remain visible. The seekbar uses this path to
+seek into holes; valid audio continues and missing audio is left to mpv's silence
+handling. Filters and seek policy are removed/restored on file changes. A
+zero-picture file with playable audio uses the audio clock and dark-red placeholder.
+If no video frame and no playable audio can be produced at all, no usable playback
+clock is guaranteed. Container/codec initialization failures are not bypassed.
+No reliable per-pixel corruption mask is exposed by these decoders, so partial
+frames cannot safely have only their damaged pixels blacked out. This is recovery
+of available data, not reconstruction of information absent from the file.
+
+Audio spectrum tiles also collect per-column RMS from FFmpeg astats, using the
+same decode and timestamps. The audio information panel renders a downward dBFS
+track below the spectrum: digital silence at the top, 0 dBFS at the bottom, with
+a finite visual floor of -90 dBFS. This measures decoded signal levels before
+the player's volume/EQ; it is not loudspeaker output or LUFS. Both tracks share
+the same window, bounded tile cache and zoom. Audio and video both call the same
+complete two-track renderer (`viewer-audio-art.spectrum`), including internal
+frequency/dBFS labels. Legends use a separate 11-logical-pixel semibold GDI mask;
+each pixel chooses black or white by relative luminance and contrast, including
+white over dark purple/blue. Time-range labels are 12 logical pixels, outside the
+chart at its top left/right, within a single compact row. Shared layout calculates
+the metadata viewport from that row, avoiding duplicate reserved blank space.
+The RMS gradient is #E254E0 at the top and #FCE994 at the bottom. A 3-logical-pixel
+playhead spans both plots. A continuous 45-degree gray hatch covers absent data
+and digital silence across both plots; quiet finite samples are still data.
+Files with no selected audio track do not start spectrum decode subprocesses.
+The selected embedded audio stream is used when its FFmpeg index is available.
+Analysis resolution follows the chart's physical pixel width and frequency-plot
+height. The RMS hop is an integer number of source samples no larger than one
+display pixel's time interval. Each resolution uses a file-origin sample grid;
+zoom/resize requests new FFmpeg analysis rather than stretching a fixed 32-column
+per-second result. Decoded coarse tiles remain visible until finer coverage is
+ready, then the current viewport's grid takes precedence over all fallback
+resolutions (including finer cached tiles after zooming out). Temporal intervals
+have one owner before drawing. RMS uses energy integrated over each complete
+output-pixel time interval, so dense cached samples cannot alias into flashing
+single-point readings. Spectrum images use filtered fractional translation with
+mirrored edge texels and disjoint clipping, avoiding nearest-neighbor flicker,
+overlapping layers and dark tile seams. Both plots are first rasterized on a
+file-origin pixel grid; fractional playback motion linearly translates that
+fixed raster instead of recalculating RMS/logarithmic heights and cubic filtering
+at every subpixel phase. Labels and the playhead are drawn afterward and stay
+sharp. At most two jobs and 24 completed tiles are retained, with local
+prefetch and cancellation of obsolete resolutions. `spectrum-resolution.lua`
+checks new RMS values against original PCM and validates a doubled pixel width;
+`spectrum-resolution.py` exercises both audio and video views.
+`spectrum-motion.py` compares 48 actual raster frames across roundtrips at three
+zoom levels and checks one-pixel translations. `spectrum-sampling.lua` verifies
+energy averaging over 64 subpixel phases and non-overlapping fallback coverage.
+Motion tests also check quarter-pixel translations against the two integer
+raster endpoints; differences must stay within one color quantization level.
+
+Lyrics parsing lives in `viewer-lyrics.lua`. Serialized JSON service metadata,
+including truncated object lines, is filtered before timed/plain lyrics enter
+either the lyrics panel or the compact current-line display.
+
+Lyrics ON/OFF SVGs and ASS geometry share `../icons/build-lyrics-icons.py`.
+Chinese OSC strings live in `../script-opts/modernz-locale.json`; the configured
+language is zh. Volume has its existing dedicated popup without another tooltip.
+
+Shared playback policy is in `../scripts/viewer-playback.lua`, with a default of
+shuffle and a four-state cycle: list, shuffle, single, stop. Stop holds the current
+playlist item at EOF. Both players draw the paths generated by
+`python ../icons/build-playback-icons.py`; SVG sources and ASS paths share geometry.
+The responsive video layout keeps left, center and right anchors independently.
+Priority changes visibility only; it does not center the entire button row.
+
+The four logical text sizes are 16, 20, 26 and 36 before DPI scaling. Background
+contrast uses a low-rate luminance grid and eased soft halos; it is an estimate
+over each text neighborhood, not a per-glyph pixel guarantee. Identical or paused
+samples do not repeatedly restart the transition.
+
+Focused overhaul regressions are in `../tests/`: `audio-spectrum.py`,
+`audio-performance.py`, `window-corners.py`, `window-shadow.py`,
+`decode-health.py`, `decode-health-reader.lua`, `decode-health-overlay.py`,
+`menu-relocation.py`, `video-control-layout.py`, `control-tooltips.py`,
+`resize-edges.py`, and `image-zoom-window.py`. Python probes launch and close only
+their own player. Run generated media fixtures before dependent UI probes; see
+the persistent task record for the completed runs and limitations.
 
 ## Thumbnail providers
 
@@ -77,7 +246,7 @@ art is supported. mpv's external cover-art, external audio, subtitle discovery
 and automatic playlists are disabled so unrelated sidecars cannot be mistaken
 for internal content. Each subprocess has a bounded timeout; no successful
 decode is guaranteed for encrypted files, missing critical metadata or files
-with no decodable frame. FFmpeg/ffprobe paths are recorded at installation.
+with no decodable frame. FFmpeg/ffprobe are bundled under `ffmpeg/bin/`; runtime consumers use these local executables directly.
 Taskbar retries also use this worker when live captures remain black/missing,
 without seeking or changing playback in the user's player.
 
@@ -121,3 +290,33 @@ This is not a test of every codec combination, RV40 variant, encrypted or damage
 file, HEIC variant, or every large-file size. Registered extensions are candidates;
 decodability depends on the file's actual encoding. Protected `.jfif` default-app
 selection is separately reported and still requires the user's Windows choice.
+
+## Taskbar media groups
+
+`viewer-taskbar-group.cpp` sets per-window `System.AppUserModel.ID` and relaunch
+metadata through `SHGetPropertyStoreForWindow`. Actual decoded video, audio and
+image files use the `mpv.Viewer.Video`, `mpv.Viewer.Audio` and `mpv.Viewer.Image`
+families. A `.Names.<hash>` suffix versions the shared caption because Explorer
+caches the first caption for each ID even after its name property changes.
+`taskbar-thumbnail.lua` updates the identity when the media kind changes.
+The Shell uses `RelaunchIconResource` from `../icons/groups/*.ico` for combined
+groups; individual windows keep their content-specific `WM_SETICON` covers.
+Windows' existing combine preference is respected, without registry changes.
+The oldest group member aggregates real filenames from private window properties
+every 750 ms and fits the label to the taskbar's accessible button width, retaining
+the trailing “等”. Other members use that shared caption. Width changes must settle
+for 1.8 seconds to avoid feedback from Explorer's regrouping animations. Content
+icons are not recaptured. See [Microsoft's group icon property documentation](https://learn.microsoft.com/en-us/windows/win32/properties/props-system-appusermodel-relaunchiconresource).
+
+Build `viewer-taskbar-group-v2.dll` with `./build-taskbar-group.ps1` (MinGW-w64). The DLL links its
+runtime statically and depends only on Windows system DLLs. Rebuild group assets
+with `node ../icons/build-icons.cjs groups` and `NODE_PATH` pointing to `sharp`.
+Each of the 11 icon sizes is rasterized directly from the supplied SVG.
+`../tests/taskbar-groups.py` checks real Shell properties, preserves individual
+cover icons and captures expanded/combined groups without changing preferences.
+Pass `--names` to test actual Chinese filenames, multi-window caption updates,
+available-width fitting, and the visible taskbar names through accessibility.
+
+Corner seam fix (v5): the Windows 10 shadow mask underlaps the opaque owner by two physical pixels, avoiding a bright desktop gap between the GDI region and the analytical shadow contour. `tests/window-corner-seam.c` compares actual GDI clipping against shadow alpha at all four corners and three sizes (previous mask: 120 light edge pixels; v5: 0 out of 228 checked). Audio/image/video clipping, resizing and fullscreen restoration pass the shared window tests.
+
+FFmpeg/ffprobe now live in `ffmpeg/bin/` (Gyan 8.1.2 static x64). They are downloaded automatically on first launch from the pinned Gyan release, verified by SHA-256, and ignored by Git. No Git LFS is required. The installer retains the license/README alongside them. See `../MEDIA-SOURCES.md` for the portable tool contract and test.

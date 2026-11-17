@@ -3,8 +3,46 @@ portable_config/watch_later/
 *.log
 portable_config/windows/*-before.reg
 portable_config/windows/shell-state.json
+portable_config/windows/media-source-shell-state.json
 portable_config/windows/*.zip
 portable_config/tests/*.exe
 /.local-recovery/
 portable_config/tests/cadence/
 **/__pycache__/
+
+# Superseded Shell images may remain locked until Explorer exits.
+/portable_config/windows/media-shell-v6.dll
+/portable_config/windows/media-shell-v9.dll
+
+# Replaced runtime image; existing player processes can still hold it open.
+/portable_config/windows/viewer-window-style-v4.dll
+
+# Native build intermediates, not the currently deployed EXE/DLL files.
+/portable_config/windows/*.o
+/portable_config/windows/*.obj
+/portable_config/windows/*.pdb
+/portable_config/windows/*.ilk
+/portable_config/windows/media-source-next.exe
+/portable_config/windows/media-source-retired-*.exe
+
+# Downloaded automatically by ensure-media-tools.ps1; never commit binaries.
+/portable_config/windows/ffmpeg/
+
+# Local diagnostic output. Keep task descriptions, source probes and handoffs.
+/task-records/**/*.json
+/task-records/**/*.png
+/task-records/**/*.bmp
+/task-records/**/*.gif
+/task-records/**/*.exe
+/task-records/**/*.mp3
+/task-records/**/*.flac
+/task-records/**/*.wav
+/task-records/**/*.mp4
+/task-records/**/*.mkv
+/task-records/**/*.ncm
+/task-records/**/lua-checks.txt
+
+# Original user attachments are requirements, not generated test output.
+!/task-records/**/images/**
+!/task-records/**/attachment-manifest.json
+!/task-records/**/attachments.json

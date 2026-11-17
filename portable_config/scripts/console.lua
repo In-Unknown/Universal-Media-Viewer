@@ -31,7 +31,7 @@ local platform = detect_platform()
 -- Default options
 local script_opts = {
     monospace_font = "",
-    font_size = 24,
+    font_size = 26,
     border_size = 1.65,
     background_alpha = 80,
     gap = 0.2,
@@ -340,7 +340,7 @@ local function measure_item(text)
     local w,h = get_scaled_osd_dimensions()
     width_overlay.res_x, width_overlay.res_y = w,h
     local font = get_font()
-    width_overlay.data = "{\\fs" .. opts.font_size * (bounded_playlist() and 2/3 or 1) ..
+    width_overlay.data = "{\\fs" .. opts.font_size * (bounded_playlist() and 16/26 or 1) ..
         (font and "\\fn" .. font or "") .. "\\q2\\bord0\\shad0}" .. ass_escape(text)
     local result = width_overlay:update()
     return result.x0 and result.x1 - result.x0 or 0
@@ -611,7 +611,7 @@ local function reveal_unique_match()
     local prefix = selectable_items[matches[1]]:sub(1,position-1)
     -- A sentinel preserves trailing spaces in libass's measured ink bounds.
     local before = math.max(0, measure_item(prefix .. "|") - measure_item("|"))
-    horizontal_offset = math.max(0, before - opts.font_size * 2/3 * .4)
+    horizontal_offset = math.max(0, before - (opts.font_size * 16/26) * .4)
     max_horizontal_offset = math.max(max_horizontal_offset, horizontal_offset)
 end
 
@@ -843,7 +843,7 @@ render = function()
             h=(math.min(#matches,max_lines)*item_height+1.5*line_height+2*opts.padding)*scale,
             rows=math.min(#matches,max_lines), first=first_match_to_print,
             row=item_height*scale, header=1.5*line_height*scale+opts.padding*scale,
-            font=opts.font_size*2/3*scale, header_font=opts.font_size*scale,
+            font=(opts.font_size*16/26)*scale, header_font=opts.font_size*scale,
             fade_top=first_match_to_print>1, fade_bottom=first_match_to_print+max_lines-1<#matches,
             horizontal=horizontal_offset*scale, query=line, matches=#matches,
         })
@@ -963,7 +963,7 @@ render = function()
         ass:new_event()
         ass:an(4)
         ass:pos(x - horizontal_offset, item_y)
-        ass:append(style .. (bounded_playlist() and "{\\fs" .. opts.font_size*2/3 .. "}" or "") .. item)
+        ass:append(style .. (bounded_playlist() and "{\\fs" .. (opts.font_size*16/26) .. "}" or "") .. item)
 
         item_positions[#item_positions + 1] =
             { item_y - item_height / 2, item_y + item_height / 2 }
@@ -1772,7 +1772,7 @@ end
 -- bindings and readline bindings.
 local function get_bindings()
     local bindings = {
-        { "esc",         function() mp.commandv('quit') end     },
+        { "esc",         function() set_active(false) end       },
         { "ctrl+[",      function() set_active(false) end       },
         { "enter",       submit                                 },
         { "kp_enter",    submit                                 },
@@ -1981,7 +1981,14 @@ mp.register_script_message("get-input", function (args)
     input_caller = args.client_name
     input_caller_handler = args.handler_id
     prompt = to_string(args.prompt or "")
-    if input_caller == 'select' and prompt == 'Select a playlist entry:' then prompt = '选择播放项目：' end
+    if input_caller == 'select' then
+        local prompts = {
+            ['Select a playlist entry:'] = '选择播放项目：',
+            ['Select an audio track:'] = '选择音轨：',
+            ['Select an audio device:'] = '选择音频输出设备：',
+        }
+        prompt = prompts[prompt] or prompt
+    end
     line = to_string(args.default_text or "")
     cursor = math.floor(tonumber(args.cursor_position) or line:len() + 1)
     keep_open = args.keep_open
@@ -2033,6 +2040,10 @@ mp.register_script_message("get-input", function (args)
 
         for i, item in ipairs(args.items) do
             item = to_string(item)
+            if input_caller == 'select' and args.prompt == 'Select an audio device:'
+                and item == 'auto (Autoselect device)' then
+                item = '自动选择输出设备'
+            end
             local last = next_utf8(item, limit) - 1
             selectable_items[i] = item:gsub("[\r\n].*", "…"):sub(1, last) ..
                                   (last < #item and "…" or "")

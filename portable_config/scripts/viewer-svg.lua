@@ -1,6 +1,7 @@
 -- This mpv build has an SVG demuxer but no SVG decoder. Keep the source path
 -- and playlist identity, replacing only the byte stream opened by the decoder.
 local utils=require 'mp.utils'
+local paths=assert(loadfile(mp.find_config_file('script-modules/viewer-paths.lua')))()
 local renderer=mp.find_config_file('windows/resvg-0.50/resvg.exe')
 local temporary
 local function cleanup() if temporary then os.remove(temporary);temporary=nil end end
@@ -9,7 +10,7 @@ mp.add_hook('on_load',10,function(hook)
     local path=mp.get_property('path','')
     if not renderer or not path:lower():match('%.svg$') or path:match('^%a[%w+.-]*://') then return end
     if not utils.file_info(path) then return end
-    local base=os.tmpname();os.remove(base);temporary=base..'.png'
+    temporary=paths.file(string.format('mpv-svg-%d-%d.png',mp.get_property_number('pid'),mp.get_time()*1000000))
     local output=temporary
     hook:defer()
     local request,timeout,finished

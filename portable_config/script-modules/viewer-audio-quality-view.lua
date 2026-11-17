@@ -19,7 +19,7 @@ end
 function M.draw(a,s,api)
     local p=M.bounds;if not p then return end
     local rect,text=api.rect,api.text;local start=#a.text
-    rect(a,p.x-2*s,p.y+3*s,p.w+4*s,p.h+2*s,'111111',180,10*s)
+    api.style.shadow(a,p.x,p.y,p.w,p.h,9*s,s,.22)
     rect(a,p.x,p.y,p.w,p.h,'FFFFFF',0,9*s)
     text(a,p.x+20*s,p.y+26*s,19*s,'当前歌曲音质','50463B')
     text(a,p.x+p.w-20*s,p.y+26*s,16*s,M.label,'686158',6)

@@ -1,12 +1,6 @@
 @echo off
 setlocal
 
-"%~dp0/mpv" --register
-if %errorlevel% neq 0 (
-    echo Registration failed. Make sure mpv is in the same folder as this script.
-    pause
-    exit /b %errorlevel%
-)
-
-pause
+powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File "%~dp0portable_config\windows\repair-shell.ps1" -Interactive
+if errorlevel 1 pause
 endlocal

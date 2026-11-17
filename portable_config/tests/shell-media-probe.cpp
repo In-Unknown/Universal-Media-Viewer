@@ -19,6 +19,26 @@ static bool save(HBITMAP bmp,const std::wstring &path){
 }
 int wmain(int argc,wchar_t **argv){
     if(argc<3)return 2;bool iconOnly=argc>3&&!wcscmp(argv[3],L"icon-only");CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+    if(argc>3&&!wcscmp(argv[3],L"direct-thumbnail")){
+        wchar_t handler[128]{};DWORD bytes=sizeof(handler);
+        std::wstring key=L"Software\\Classes\\";key+=PathFindExtensionW(argv[1]);key+=L"\\shellex\\{e357fccd-a995-4576-b01f-234630154e96}";
+        if(RegGetValueW(HKEY_CURRENT_USER,key.c_str(),L"",RRF_RT_REG_SZ,nullptr,handler,&bytes)!=ERROR_SUCCESS)return 3;
+        CLSID clsid;CLSIDFromString(handler,&clsid);IInitializeWithFile *init=nullptr;
+        HRESULT hr=CoCreateInstance(clsid,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&init));
+        if(SUCCEEDED(hr)){hr=init->Initialize(argv[1],STGM_READ);IThumbnailProvider* provider=nullptr;
+            if(SUCCEEDED(hr))hr=init->QueryInterface(IID_PPV_ARGS(&provider));
+            if(provider){HBITMAP bitmap=nullptr;WTS_ALPHATYPE alpha;hr=provider->GetThumbnail(256,&bitmap,&alpha);if(bitmap){save(bitmap,std::wstring(argv[2])+L"-thumbnail.bmp");DeleteObject(bitmap);}provider->Release();}init->Release();}
+        printf("direct-thumbnail=0x%08lx\n",(unsigned long)hr);CoUninitialize();return FAILED(hr)?1:0;
+    }
+    // Resolve through the real folder association, not our COM class directly.
+    PIDLIST_ABSOLUTE pidl=nullptr;IShellFolder *parent=nullptr;PCUITEMID_CHILD child=nullptr;
+    HRESULT shellhr=SHParseDisplayName(argv[1],nullptr,&pidl,0,nullptr);
+    if(SUCCEEDED(shellhr))shellhr=SHBindToParent(pidl,IID_PPV_ARGS(&parent),&child);
+    IExtractIconW *shellIcon=nullptr;
+    if(parent){shellhr=parent->GetUIObjectOf(nullptr,1,&child,IID_IExtractIconW,nullptr,reinterpret_cast<void**>(&shellIcon));parent->Release();}
+    if(shellIcon){wchar_t loc[32768]{};int index=0;UINT flags=0;shellhr=shellIcon->GetIconLocation(0,loc,32768,&index,&flags);wprintf(L"shell-location=%ls index=%d flags=%u result=0x%08lx\n",loc,index,flags,(unsigned long)shellhr);shellIcon->Release();}
+    else printf("shell-extractor=0x%08lx\n",(unsigned long)shellhr);
+    CoTaskMemFree(pidl);
     if(argc>3&&!wcscmp(argv[3],L"thumbnail-only")){
         IShellItemImageFactory *item=nullptr;HBITMAP b=nullptr;HRESULT result=SHCreateItemFromParsingName(argv[1],nullptr,IID_PPV_ARGS(&item));
         if(SUCCEEDED(result)){result=item->GetImage({256,256},SIIGBF_THUMBNAILONLY,&b);item->Release();}
@@ -34,7 +54,10 @@ int wmain(int argc,wchar_t **argv){
     HRESULT creation=CoCreateInstance(clsid,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&provider));
     wprintf(L"icaros=0x%08lx elevated=%d\n",(unsigned long)creation,IsUserAnAdmin());
     if(provider)provider->Release();
-    CLSIDFromString(L"{4B04583F-BEF7-456C-B0DE-CB1826A60E33}",&clsid);
+    wchar_t handler[128]{};DWORD handlerBytes=sizeof(handler);
+    std::wstring iconKey=L"Software\\Classes\\";iconKey+=PathFindExtensionW(argv[1]);iconKey+=L"\\shellex\\IconHandler";
+    if(RegGetValueW(HKEY_CURRENT_USER,iconKey.c_str(),L"",RRF_RT_REG_SZ,nullptr,handler,&handlerBytes)!=ERROR_SUCCESS)return 3;
+    CLSIDFromString(handler,&clsid);
     IPersistFile *persist=nullptr;
     HRESULT iconhr=CoCreateInstance(clsid,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&persist));
     if(persist){

@@ -1,0 +1,13 @@
+{
+  "progId": "io.mpv.file",
+  "acceptedProgIds": ["io.mpv.file", "io.mpv.image", "io.mpv.video", "io.mpv.audio", "mpv.exe", "Applications\\mpv.exe"],
+  "iconHandler": "{4B7D7498-6034-44AC-A25B-2611E953BC74}",
+  "thumbnailHandler": "{ADC48BB8-4AC5-40A2-B84D-132DC3E4B457}",
+  "iconProviderPath": "media-shell-v10.dll",
+  "thumbnailProviderPath": "media-shell-v10.dll",
+  "thumbnailInterface": "{e357fccd-a995-4576-b01f-234630154e96}",
+  "nativeImageThumbnailHandler": "{C7657C4A-9F68-40fa-A4DF-96BC08EB3551}",
+  "nativeImageExtensions": ["bmp", "dib", "gif", "jpe", "jpeg", "jpg", "jfif", "jif", "jfi", "png", "tif", "tiff"],
+  "svgThumbnailHandler": "{4432C229-DFD0-4B18-8C4D-F58932AF6105}",
+  "svgProviderPath": "resvg-shell/server.dll"
+}

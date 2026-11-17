@@ -1,4 +1,5 @@
 local utils=require 'mp.utils'
+local paths=assert(loadfile(mp.find_config_file('script-modules/viewer-paths.lua')))()
 return function(show_toast)
     local pending
     local function cleanup(job)
@@ -8,7 +9,7 @@ return function(show_toast)
         if mp.get_property_native('user-data/viewer/mode')=='audio' then show_toast('音频没有可截图的视频画面');return end
         if pending then return end
         local pid=mp.get_property_number('pid')
-        local job={temp=utils.join_path(os.getenv('TEMP') or os.getenv('TMP'),string.format('mpv-capture-%d-%d.png',pid,mp.get_time()*1000000))}
+        local job={temp=paths.file(string.format('mpv-capture-%d-%d.png',pid,mp.get_time()*1000000))}
         job.writing=job.temp..'.writing.png';pending=job
         local name=mp.get_property('filename/no-ext','截图'):gsub('[<>:"/\\|?*%c]','_')
         -- Truncate at UTF-8 boundaries, preserving non-Latin file names.

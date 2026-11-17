@@ -11,12 +11,14 @@ local draw,close,show
 local bindings={}
 local binding_timer
 local glass=assert(loadfile(mp.find_config_file('script-modules/viewer-menu-glass.lua')))()
+local style=assert(loadfile(mp.find_config_file('script-modules/viewer-style.lua')))()
 local root=assert(loadfile(mp.find_config_file('script-modules/viewer-menu-items.lua')))()
 local function rect(a,x,y,w,h,c,alpha,r)
     a:new_event();a:pos(0,0);a:an(7);a:append(string.format('{\\bord0\\shad0\\1c&H%s&\\1a&H%02X&}',c,alpha or 0))
     a:draw_start();a:round_rect_cw(x,y,x+w,y+h,r or 0,r or 0);a:draw_stop()
 end
 local function text(a,x,y,size,value,color,align,clip)
+    size=style.font(size,layout and layout.s or 1)
     a:new_event();a:pos(x,y);a:an(align or 4)
     a:append(string.format('{\\fnSegoe UI\\fs%g\\bord0\\shad0\\1c&H%s&}',size,color or 'EEEEEE'))
     if clip then a:append(string.format('{\\clip(%g,%g,%g,%g)}',clip.x,clip.y,clip.x+clip.w,clip.y+clip.h)) end
@@ -36,7 +38,7 @@ draw=function()
     glass.show(layout,d)
     local a=assdraw.ass_new()
     -- Soft outer shadow, translucent charcoal glass and a fine lit rim.
-    for n=4,1,-1 do rect(a,x-n*s,y+(3-n)*s,w+2*n*s,h+2*n*s,'080808',235,9*s+n*s) end
+    style.shadow(a,x,y,w,h,9*s,s,.28)
     rect(a,x,y,w,h,'858585',158,9*s)
     rect(a,x+s,y+s,w-2*s,h-2*s,'242424',55,8*s)
     if head>0 then text(a,x+16*s,y+head/2+pad,18*s,'‹  '..title);rect(a,x+12*s,y+head+pad,w-24*s,s,'494949',90) end
@@ -53,6 +55,7 @@ draw=function()
     end
     if offset>0 then text(a,x+w/2,y+4*s,12*s,'⌃','CCCCCC') end
     if offset+count<#items then text(a,x+w/2,y+h-3*s,12*s,'⌄','CCCCCC') end
+    style.scroll(a,{x=x+5*s,y=y+pad+head,w=w-10*s,h=count*row},offset,math.max(0,#items-count),s)
     mp.set_property_native('user-data/viewer/context-menu-layout',layout)
     overlay.res_x=d.w;overlay.res_y=d.h;overlay.data=a.text;overlay:update()
 end
@@ -92,7 +95,11 @@ local function hit(p)
     return row+offset
 end
 show=function()
-    if open then close() end
+    if open then
+        local p=mp.get_property_native('mouse-pos') or origin
+        origin={x=p.x,y=p.y};items=root();stack={};title='';selected=0;offset=0
+        draw();return
+    end
     if mp.get_property_native('user-data/mpv/console/open',false) then return end
     local p=mp.get_property_native('mouse-pos') or {x=100,y=100}
     origin={x=p.x,y=p.y};items=root();stack={};title='';selected=0;offset=0;open=true
@@ -109,7 +116,7 @@ show=function()
         end,{complex=true})
         bind('MBTN_LEFT_DBL','double',function() end)
         bind('MBTN_RIGHT','right-click',show)
-        bind('ESC','escape',function() mp.commandv('quit') end);bind('UP','up',function() move(-1) end,{repeatable=true})
+        bind('ESC','escape',close);bind('UP','up',function() move(-1) end,{repeatable=true})
         bind('DOWN','down',function() move(1) end,{repeatable=true})
         bind('LEFT','back',back);bind('RIGHT','forward',activate);bind('ENTER','enter',activate)
         bind('WHEEL_UP','wheel-up',function() move(-1) end,{repeatable=true})
@@ -120,9 +127,14 @@ end
 mp.add_key_binding('MBTN_RIGHT','context-menu',show)
 mp.add_key_binding('MENU','context-menu-key',show)
 mp.register_script_message('toggle',show)
+mp.register_script_message('close',close)
 mp.observe_property('mouse-pos','native',function(_,p)
     if open and p then local i=hit(p);if i and i>0 and i~=selected then selected=i;draw() end end
 end)
 for _,prop in ipairs({'osd-dimensions','display-hidpi-scale'}) do mp.observe_property(prop,'native',draw) end
-mp.observe_property('focused','bool',function(_,focused) if open and focused==false then close() end end)
+local had_focus=mp.get_property_native('focused',false)
+mp.observe_property('focused','bool',function(_,focused)
+    if open and had_focus and focused==false then close() end
+    had_focus=focused
+end)
 mp.register_event('end-file',function() if open then close() end end)

@@ -525,6 +525,9 @@ local function osc_color_convert(color)
 end
 
 local osc_styles
+local playback_icons=assert(loadfile(mp.find_config_file('script-modules/viewer-playback-icons.lua')))()
+local decode_health=assert(loadfile(mp.find_config_file('script-modules/viewer-health-colors.lua')))()
+local viewer_control_layout=assert(loadfile(mp.find_config_file('script-modules/viewer-control-layout.lua')))()
 local seekbar_height_style
 local hover_effects = { size = false, color = false, glow = false, box = false }
 
@@ -556,7 +559,7 @@ local function set_osc_styles()
         seekbar_bg = "{\\1c&H" .. osc_color_convert(user_opts.seekbarbg_color) .. "&}",
         seekbar_fg = "{\\blur1\\bord1\\1c&H" .. osc_color_convert(user_opts.seekbarfg_color) .. "&}",
         thumbnail = "{\\bord" .. user_opts.thumbnail_box_outline_size .. "\\1c&H" .. osc_color_convert(user_opts.thumbnail_box_color) .. "&\\3c&H" .. osc_color_convert(user_opts.thumbnail_box_outline) .. "&}",
-        time = "{\\bord1\\1c&H" .. osc_color_convert(user_opts.time_color) .. "&\\3c&H0&\\fs" .. user_opts.time_font_size .. "\\fn" .. user_opts.font .. "}",
+        time = "{\\bord0\\shad0\\1c&H" .. osc_color_convert(user_opts.time_color) .. "&\\3c&H0&\\fs" .. user_opts.time_font_size .. "\\fn" .. user_opts.font .. "}",
         cache = "{\\bord1\\1c&H" .. osc_color_convert(user_opts.cache_info_color) .. "&\\3c&H0&\\fs" .. user_opts.cache_info_font_size .. "\\fn" .. user_opts.font .. "}",
         tooltip = "{\\bord1\\1c&HFFFFFF&\\3c&H0&\\fs" .. user_opts.tooltip_font_size .. "\\fn" .. user_opts.font .. "}",
         tooltip_box = "{\\1c&H" .. osc_color_convert(user_opts.osc_color) .. "&}",
@@ -1305,10 +1308,10 @@ local function get_seekbar_handle_pos(element)
 end
 
 -- Prepares elem_ass for a new draw layer with the given color
-local function begin_draw_layer(element, elem_ass, color, anim_override)
+local function begin_draw_layer(element, elem_ass, color, anim_override, alpha)
     elem_ass:draw_stop()
     elem_ass:merge(element.style_ass)
-    ass_append_alpha(elem_ass, element.layout.alpha, 0, nil, anim_override)
+    ass_append_alpha(elem_ass, alpha and {alpha,255,255,255} or element.layout.alpha, 0, nil, anim_override)
     elem_ass:append("{\\blur0\\bord0\\1c&H" .. osc_color_convert(color) .. "&}")
     elem_ass:merge(element.static_ass)
 end
@@ -1458,6 +1461,7 @@ local function draw_seekbar_nibbles(element, elem_ass)
     end
 
     if slider_lo.nibbles_style == "gap" and element.name == "seekbar" then
+        if not state.is_image then return end -- unloaded video has no full-width gray rail
         local radius = slider_lo.radius
         local bg_alpha = 128
         elem_ass:draw_stop()
@@ -1528,6 +1532,46 @@ local function draw_seekbar_nibbles(element, elem_ass)
         if marker >= element.slider.min.value and marker <= element.slider.max.value then
             begin_draw_layer(element, elem_ass, user_opts.nibble_current_color)
             draw_nibble(elem_ass, get_slider_ele_pos_for(element, marker))
+        end
+    end
+end
+
+local function draw_health_availability(element,ass,animation)
+    local geo,slider=element.layout.geometry,element.layout.slider
+    local y1,y2=slider.gap,geo.h-slider.gap
+    local function x(f) return get_slider_ele_pos_for(element,math.max(0,math.min(1,f))*100) end
+    -- Keep the complete duration discoverable even outside the demuxer cache.
+    begin_draw_layer(element,ass,user_opts.seekbarbg_color,animation,208)
+    ass:rect_cw(x(0),y1,x(1),y2)
+    local cache=state.demuxer_cache_state or {}
+    local ranges=cache['seekable-ranges'] or {}
+    if #ranges==0 and (cache['cache-duration'] or 0)>0 and cache['cache-end'] then
+        ranges={{start=cache['reader-pts'] or cache['cache-end']-cache['cache-duration'],['end']=cache['cache-end']}}
+    end
+    for _,range in ipairs(ranges) do
+        if (state.duration or 0)>0 then
+            for _,known in ipairs(decode_health.data.coverage or {}) do
+                local first,last=math.max(range.start/state.duration,known[1]),math.min(range['end']/state.duration,known[2])
+                if last>first then
+                    begin_draw_layer(element,ass,user_opts.seekbarbg_color,animation,145)
+                    ass:rect_cw(x(first),y1,x(last),y2)
+                end
+            end
+            for _,r in ipairs(decode_health.unchecked(range.start/state.duration,range['end']/state.duration)) do
+                local left,right=x(r[1]),x(r[2]);local height=y2-y1
+                begin_draw_layer(element,ass,'#D4D4D4',animation,105)
+                -- Clipped parallelograms, never a solid backdrop behind the hatch.
+                for at=left-height,right,7 do
+                    local a,b=math.max(left,at),math.min(right,at+height+1.3)
+                    if b>a then
+                        for row=0,math.max(0,math.ceil(height)-1) do
+                            local px=at+height-row
+                            local l,h=math.max(left,px),math.min(right,px+1.3)
+                            if h>l then ass:rect_cw(l,y1+row,h,math.min(y2,y1+row+1)) end
+                        end
+                    end
+                end
+            end
         end
     end
 end
@@ -1647,9 +1691,25 @@ local function render_elements(master_ass, osc_vis, wc_vis)
                 elem_ass:merge(element.static_ass)
 
                 local handle_x, handle_radius, is_active = get_seekbar_handle_pos(element) -- get handle position/radius
+                if element.name=='seekbar' and not state.is_image then
+                    draw_health_availability(element,elem_ass,anim_override)
+                    begin_draw_layer(element,elem_ass,user_opts.seekbarfg_color,anim_override)
+                end
                 draw_seekbar_progress(element, elem_ass)
-                draw_seekbar_ranges(element, elem_ass, handle_x, handle_radius)
+                if element.name~='seekbar' or state.is_image then draw_seekbar_ranges(element, elem_ass, handle_x, handle_radius) end
                 draw_ab_loop_range(element, elem_ass)
+                -- Error evidence overlays the same track, below the seek handle.
+                if element.name=='seekbar' then
+                    for _,run in ipairs(decode_health.data.runs or {}) do
+                        local color,alpha=decode_health.color(run[3])
+                        -- Keep alpha before static_ass: tags inside its drawing split
+                        -- the bounding box used by ASS center alignment and offset the strip.
+                        begin_draw_layer(element,elem_ass,color,anim_override,alpha)
+                        local x1=get_slider_ele_pos_for(element,run[1]*100)
+                        local x2=get_slider_ele_pos_for(element,run[2]*100)
+                        elem_ass:rect_cw(x1,slider_lo.gap,math.min(elem_geo.w,math.max(x1+1,x2)),elem_geo.h-slider_lo.gap)
+                    end
+                end
                 draw_seekbar_handle(element, elem_ass, handle_x, handle_radius, anim_override, is_active) -- draw handle on top of progress
 
                 elem_ass:draw_stop()
@@ -1791,7 +1851,7 @@ local function render_elements(master_ass, osc_vis, wc_vis)
             end
 
             -- apply blur effect if "glow" is in hover effects
-            if hovered and hover_effects.glow then
+            if hovered and hover_effects.glow and element.hover_glow ~= false then
                 local shadow_ass = assdraw.ass_new()
                 shadow_ass:merge(style_ass)
                 shadow_ass:append("{\\blur" .. user_opts.button_glow_amount .. "}" .. hoverstyle .. buttontext)
@@ -2186,7 +2246,7 @@ layouts["default"] = function ()
 
     -- seekbar
     ne = new_element("seekbarbg", "box")
-    ne.visible = user_opts.nibbles_style ~= "gap"
+    ne.visible = false -- video rail is supplied only for loaded/scanned spans
     lo = add_layout("seekbarbg")
     local seekbar_bg_h = seekbar_height_style.height
     lo.geometry = {x = refX, y = refY - user_opts.osc_height, an = 5, w = osc_geo.w - 30, h = seekbar_bg_h}
@@ -2273,7 +2333,7 @@ layouts["default"] = function ()
     -- left side buttons
     local start_x = 37
     local function left_side_button(name, min_w, w, step)
-        local vis = osc_param.playresx >= min_w
+        local vis = true
         elements[name].visible = vis
         if vis then
             lo = add_layout(name)
@@ -2395,7 +2455,7 @@ layouts["default"] = function ()
     -- right side buttons
     local end_x = osc_geo.w - 37
     local function right_side_button(name, min_w, vis_extra, style, w)
-        local vis = (osc_param.playresx >= min_w - outeroffset) and (vis_extra == nil or vis_extra)
+        local vis = (vis_extra == nil or vis_extra)
         elements[name].visible = vis
         if vis then
             lo = add_layout(name)
@@ -3205,12 +3265,14 @@ local function osc_init()
     -- prev
     ne = new_element("playlist_prev", "button")
     ne.content = icons.previous
+    ne.tooltipF = '上一项'
     ne.enabled = (pl_pos > 1) or (loop ~= "no") or contains(user_opts.buttons_always_active, "playlist_prev")
     bind_buttons("playlist_prev")
 
     --next
     ne = new_element("playlist_next", "button")
     ne.content = icons.next
+    ne.tooltipF = '下一项'
     ne.enabled = (have_pl and (pl_pos < pl_count)) or (loop ~= "no") or contains(user_opts.buttons_always_active, "playlist_next")
     bind_buttons("playlist_next")
 
@@ -3218,6 +3280,7 @@ local function osc_init()
     --play_pause
     ne = new_element("play_pause", "button")
     ne.content = function () return state.eof_reached and icons.replay or (state.pause and not state.playing_and_seeking and icons.play) or icons.pause end
+    ne.tooltipF = function() return state.pause and '暂停中' or '播放中' end
     bind_buttons("play_pause")
     ne.eventresponder["mbtn_left_up"] = function ()
         if state.eof_reached then
@@ -3237,6 +3300,7 @@ local function osc_init()
     ne = new_element("jump_backward", "button")
     ne.softrepeat = user_opts.jump_softrepeat
     ne.content = jump_icon[1]
+    ne.tooltipF = '后退 '..jump_amount..' 秒'
     ne.eventresponder["mbtn_left_down"] = function () mp.commandv("seek", -jump_amount, jump_mode) end
     ne.eventresponder["mbtn_right_down"] = function () mp.commandv("seek", -jump_more_amount, jump_mode) end
     ne.eventresponder["shift+mbtn_left_down"] = function () mp.commandv("frame-back-step") end
@@ -3245,6 +3309,7 @@ local function osc_init()
     ne = new_element("jump_forward", "button")
     ne.softrepeat = user_opts.jump_softrepeat
     ne.content = jump_icon[2]
+    ne.tooltipF = '前进 '..jump_amount..' 秒'
     ne.eventresponder["mbtn_left_down"] = function () mp.commandv("seek", jump_amount, jump_mode) end
     ne.eventresponder["mbtn_right_down"] = function () mp.commandv("seek", jump_more_amount, jump_mode) end
     ne.eventresponder["shift+mbtn_left_down"] = function () mp.commandv("frame-step") end
@@ -3302,12 +3367,7 @@ local function osc_init()
         local volume = state.volume
         return state.mute and icons.volume_mute or (volume >= 75 and icons.volume_high) or (volume >= 25 and icons.volume_low) or icons.volume_quiet
     end
-    ne.tooltipF = function ()
-        local volume = state.volume
-        -- show only one decimal, if decimals exist
-        local volume_str = (volume % 1 == 0) and string.format("%.0f", volume) or string.format("%.1f", volume)
-        return locale.volume .. ": " .. volume_str .. (state.mute and " (" .. locale.muted .. ")" or "")
-    end
+    -- The dedicated volume popup already displays its value and mute state.
     bind_buttons("vol_ctrl")
 
     --volumebar
@@ -3401,7 +3461,7 @@ local function osc_init()
     --info
     ne = new_element("info", "button")
     ne.content = icons.info
-    ne.tooltipF = locale.stats_info
+    ne.tooltipF = '视频信息'
     bind_buttons("info")
 
     --ontop
@@ -3421,8 +3481,9 @@ local function osc_init()
 
     --file_loop
     ne = new_element("file_loop", "button")
-    ne.content = function() return state.file_loop and icons.loop_on or icons.loop_off end
-    ne.tooltipF = function() return state.file_loop and locale.file_loop_enable or locale.file_loop_disable end
+    ne.hover_glow = false
+    ne.content = function() return playback_icons.button_content(user_opts.sidebuttons_size) end
+    ne.tooltipF = function() return mp.get_property_native('user-data/viewer/playback-name','随机列表') end
     bind_buttons("file_loop")
 
     --shuffle
@@ -3438,7 +3499,7 @@ local function osc_init()
     --speed
     ne = new_element("speed", "button")
     ne.content = function() return string.format(state.speed % 1 == 0 and "%.1f×" or "%g×", state.speed) end
-    ne.tooltipF = locale.speed_control
+    ne.tooltipF = function() return string.format('%.1f 倍速播放',state.speed) end
     bind_buttons("speed")
 
     --download
@@ -3514,7 +3575,10 @@ local function osc_init()
         return mp.get_property_number("percent-pos")
     end
     ne.slider.tooltipF = function (pos)
-        if state.duration ~= nil and pos ~= nil then return format_time(state.duration * (pos / 100)) end
+        if state.duration ~= nil and pos ~= nil then
+            local detail=decode_health.describe(pos/100)
+            return format_time(state.duration*(pos/100))..(detail~='' and ' · '..detail or '')
+        end
         return ""
     end
     ne.slider.seekRangesF = build_cache_seek_ranges
@@ -3526,11 +3590,7 @@ local function osc_init()
         end
         local seekto = get_slider_value(element)
         if element.state.lastseek == nil or element.state.lastseek ~= seekto then
-            local flags = "absolute-percent"
-            if not user_opts.seekbarkeyframes then
-                flags = flags .. "+exact"
-            end
-            mp.commandv("seek", seekto, flags)
+            mp.commandv('script-message-to','viewer_recovery','seek-percent',seekto,not user_opts.seekbarkeyframes and 'exact' or 'keyframes')
             element.state.lastseek = seekto
         end
     end
@@ -3538,13 +3598,13 @@ local function osc_init()
         element.state.mbtnleft = true
         element.state.was_paused = mp.get_property_bool("pause")
         state.playing_and_seeking = false
-        mp.commandv("seek", get_slider_value(element), "absolute-percent+exact")
+        mp.commandv('script-message-to','viewer_recovery','seek-percent',get_slider_value(element),'exact')
     end
     ne.eventresponder["shift+mbtn_left_down"] = function (element)
         element.state.mbtnleft = true
         element.state.was_paused = mp.get_property_bool("pause")
         state.playing_and_seeking = false
-        mp.commandv("seek", get_slider_value(element), "absolute-percent")
+        mp.commandv('script-message-to','viewer_recovery','seek-percent',get_slider_value(element),'keyframes')
     end
     ne.eventresponder["mbtn_left_up"] = function (element)
         element.state.mbtnleft = false
@@ -3638,6 +3698,35 @@ local function osc_init()
         layouts["default"]()
     end
 
+    -- Keep native left/center/right groups. Only remove controls that cannot fit.
+    if not state.is_image and user_opts.layout=='default' then
+        local names={'playlist','audio_track','sub_track','vol_ctrl','playlist_prev','chapter_prev','jump_backward','play_pause','jump_forward','chapter_next','playlist_next','speed','file_loop','screenshot','ontop','info','fullscreen','download','cache_info'}
+        local available={}
+        for _,name in ipairs(names) do
+            local e=elements[name]
+            if e and e.layout then available[name]=e.layout.geometry.w end
+        end
+        local chosen,positions=viewer_control_layout.fit(osc_param.playresx,available)
+        for _,name in ipairs(names) do
+            local e=elements[name]
+            if e then
+                e.visible=chosen[name]~=nil
+                if chosen[name] then
+                    e.layout.geometry.x=positions[name]
+                    e.layout.geometry.an=5
+                end
+            end
+        end
+        if elements.shuffle then elements.shuffle.visible=false end
+        if elements.volumebar then elements.volumebar.visible=false end
+        if elements.volumebarbg then elements.volumebarbg.visible=false end
+        local tc=elements.time_codes
+        if tc and tc.layout then
+            tc.visible=osc_param.playresx>=212 and (state.duration or 0)>0
+            local bar=elements.seekbar.layout.geometry
+            tc.layout.geometry={x=bar.x+bar.w/2,y=bar.y-9,an=3,w=get_time_codes_width(),h=user_opts.time_font_size}
+        end
+    end
     -- load window controls
     if window_controls_enabled() then
         window_controls()
@@ -4259,6 +4348,10 @@ end)
 observe_cached("demuxer-cache-state", request_tick)
 mp.observe_property("vo-configured", "bool", request_tick)
 mp.observe_property("playback-time", "number", request_tick)
+mp.observe_property('user-data/viewer/decode-health','native',function(_,value)
+    decode_health.data=value or {runs={}}
+    request_tick() -- Evidence can finish while playback is paused.
+end)
 observe_cached("osd-dimensions", request_init_resize)
 observe_cached("osd-scale-by-window", request_init_resize)
 mp.observe_property("touch-pos", "native", handle_touch)
@@ -4576,3 +4669,7 @@ set_virt_mouse_area(0, 0, 0, 0, "input_wheel")
 set_virt_mouse_area(0, 0, 0, 0, "input_mid")
 set_virt_mouse_area(0, 0, 0, 0, "window-controls")
 set_virt_mouse_area(0, 0, 0, 0, "window-controls-title")
+
+-- Both icon and tooltip are dynamic; rebuilding every control on each mode
+-- click adds work and destabilizes the active mouse element between clicks.
+mp.observe_property("user-data/viewer/playback-mode","string",function() request_tick() end)

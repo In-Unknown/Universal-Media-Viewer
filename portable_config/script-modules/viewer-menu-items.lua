@@ -1,5 +1,6 @@
 -- Mode-specific menu actions. Rendering/navigation stays in viewer-menu.lua.
 local utils=require 'mp.utils'
+local paths=assert(loadfile(mp.find_config_file('script-modules/viewer-paths.lua')))()
 local function cmd(...) local c={...};return function() mp.commandv(unpack(c)) end end
 local function action(text,fn,hint,checked) return {text=text,fn=fn,hint=hint,checked=checked} end
 local function command(text,...) return action(text,cmd('no-osd',...)) end
@@ -8,7 +9,7 @@ local function bool(name) return mp.get_property_native(name,false) end
 local function toggle(text,name) return action(text,cmd('no-osd','cycle',name),nil,bool(name)) end
 local function helper(mode)
     mp.set_property_native('user-data/viewer/native-dialog-open',true)
-    local resultpath=utils.join_path(os.getenv('TEMP'),string.format('mpv-open-%d-%d.json',mp.get_property_number('pid'),mp.get_time()*1000000))
+    local resultpath=paths.file(string.format('mpv-open-%d-%d.json',mp.get_property_number('pid'),mp.get_time()*1000000))
     mp.command_native_async({name='subprocess',playback_only=false,capture_stdout=true,capture_stderr=true,
         args={mp.find_config_file('script-modules/viewer-dialog.exe'),mode,tostring(mp.get_property_number('pid')),resultpath}},function(ok,r)
         local f=io.open(resultpath,'rb');local raw=f and f:read('*a');if f then f:close() end;os.remove(resultpath)
@@ -61,8 +62,8 @@ local function root()
         action('复制图片',cmd('script-message-to','viewer_clipboard','copy-image'),'Ctrl+C'),
         action('复制图片文件',cmd('script-message-to','viewer_clipboard','copy-file')),
         action('打开图片…',function() helper('open') end),
-        command('上一张图片','playlist-prev','weak'),
-        command('下一张图片','playlist-next','weak'),
+        command('上一张图片','script-message-to','viewer_playback','adjacent','-1'),
+        command('下一张图片','script-message-to','viewer_playback','adjacent','1'),
         action('查找 / 选择图片',cmd('script-binding','select/select-playlist')),
         command('顺时针旋转','cycle-values','video-rotate','90','180','270','0'),
         action('放大图片',cmd('script-message-to','viewer_ui','zoom-center',.16)),
@@ -78,7 +79,7 @@ local function root()
         submenu('打开',function() return {action('打开媒体文件…',function() helper('open') end),action('加载字幕…',function() helper('subtitle') end),command('停止播放','stop')} end),
         submenu('播放列表',function() return {
             action('搜索 / 选择播放项目',cmd('script-binding','select/select-playlist')),
-            command('上一个文件','playlist-prev','weak'),command('下一个文件','playlist-next','weak'),
+            command('上一个文件','script-message-to','viewer_playback','adjacent','-1'),command('下一个文件','script-message-to','viewer_playback','adjacent','1'),
             action('循环列表',cmd('cycle-values','loop-playlist','inf','no'),nil,mp.get_property('loop-playlist')~='no'),
             command('打乱顺序','playlist-shuffle')} end),
         submenu('播放控制',function()

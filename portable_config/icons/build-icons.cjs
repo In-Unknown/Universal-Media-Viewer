@@ -3,14 +3,16 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const sharp = require('sharp');
+// Optional asset subdirectory, e.g. `node build-icons.cjs groups`.
+const root = process.argv[2] ? path.resolve(__dirname, process.argv[2]) : __dirname;
 const sizes = [16, 20, 24, 32, 40, 48, 64, 96, 128, 192, 256];
 async function build(name) {
-    const svg = fs.readFileSync(path.join(__dirname, name + '.svg'));
+    const svg = fs.readFileSync(path.join(root, name + '.svg'));
     const entries = [], images = [];
     let offset = 6 + sizes.length * 16;
     for (const size of sizes) {
         const png = await sharp(svg, {density: 72 * size / 256}).resize(size, size).png().toBuffer();
-        fs.writeFileSync(path.join(__dirname, `${name}-${size}.png`), png);
+        fs.writeFileSync(path.join(root, `${name}-${size}.png`), png);
         let payload = png;
         if (size < 256) {
             const rgba = await sharp(png).ensureAlpha().raw().toBuffer();
@@ -32,6 +34,6 @@ async function build(name) {
     }
     const header = Buffer.alloc(6);
     header.writeUInt16LE(1, 2); header.writeUInt16LE(sizes.length, 4);
-    fs.writeFileSync(path.join(__dirname, name + '.ico'), Buffer.concat([header, ...entries, ...images]));
+    fs.writeFileSync(path.join(root, name + '.ico'), Buffer.concat([header, ...entries, ...images]));
 }
 Promise.all(['image', 'video', 'audio'].map(build)).catch(e => { console.error(e); process.exitCode = 1; });

@@ -10,8 +10,8 @@
 #include <propsys.h>
 #include "cover-common.h"
 
-static const CLSID CLSID_MediaIcon = {0x4b04583f,0xbef7,0x456c,{0xb0,0xde,0xcb,0x18,0x26,0xa6,0x0e,0x33}};
-static const CLSID CLSID_MediaThumbnail = {0xd8e898ee,0x3b5c,0x4e66,{0x8a,0x26,0xf8,0xbd,0x96,0x61,0x71,0x31}};
+static const CLSID CLSID_MediaIcon = {0x4b7d7498,0x6034,0x44ac,{0xa2,0x5b,0x26,0x11,0xe9,0x53,0xbc,0x74}};
+static const CLSID CLSID_MediaThumbnail = {0xadc48bb8,0x4ac5,0x40a2,{0xb8,0x4d,0x13,0x2d,0xc3,0xe4,0xb4,0x57}};
 static HMODULE module;
 static std::atomic<long> objects{0};
 class Icon final : public IPersistFile, public IExtractIconW {
@@ -39,15 +39,29 @@ public:
     HRESULT STDMETHODCALLTYPE GetCurFile(LPOLESTR *name) override { if(name)*name=nullptr;return E_NOTIMPL; }
     HRESULT STDMETHODCALLTYPE GetIconLocation(UINT,LPWSTR path,UINT count,int *index,UINT *flags) override {
         if(!path || !index || !flags)return E_POINTER;
-        auto base=cover::directory(module),id=cover::key(file);
+        auto base=cover::directory(module);
+        if(viewer_paths::internal(file)){
+            selected=!_wcsicmp(PathFindExtensionW(file.c_str()),L".ico")?file:base+L"\\..\\icons\\image.ico";
+            if(selected.size()+1>count)return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
+            wcscpy_s(path,count,selected.c_str());*index=0;*flags=GIL_PERINSTANCE;return S_OK;
+        }
+        auto id=cover::key(file);
+        if(viewer_paths::ensure(cover::cache()).empty())id.clear();
         selected=cover::cache()+L"\\"+id+L".ico";
         bool ready=!id.empty()&&cover::exists(selected);
-        if(!ready){selected=base+L"\\..\\icons\\"+cover::kind(file)+L".ico";cover::enqueue(base,file,id);}
-        // A distinct cache identity per file AND generation prevents Explorer
-        // from reusing the first file's icon for an entire media type.
-        auto location=L"mpv-cover:"+id+(ready?L":ready":L":pending");
+        if(!ready)selected=base+L"\\..\\icons\\"+cover::kind(file)+L".ico";
+        if(!id.empty()){
+            auto stable=cover::shellIcon(id);
+            if(!cover::exists(stable))cover::publishIcon(selected,stable,false);
+            if(cover::exists(stable))selected=stable;
+            if(!ready)cover::enqueue(base,file,id);
+        }
+        // Use a real ICO path: Explorer can reopen it when its image-list worker
+        // outlives this COM instance. The worker updates this exact image-list
+        // entry after replacing its initial category icon with the real cover.
+        auto location=selected;
         if(location.size()+1>count)return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
-        wcscpy_s(path,count,location.c_str());*index=0;*flags=GIL_PERINSTANCE|GIL_NOTFILENAME|(ready?0:GIL_DONTCACHE);return S_OK;
+        wcscpy_s(path,count,location.c_str());*index=0;*flags=GIL_PERINSTANCE;return S_OK;
     }
     HRESULT STDMETHODCALLTYPE Extract(LPCWSTR path,UINT,HICON *large,HICON *small,UINT sizes) override {
         if(selected.empty()){wchar_t loc[256];int index;UINT flags;GetIconLocation(0,loc,256,&index,&flags);}
@@ -76,11 +90,16 @@ public:
     HRESULT STDMETHODCALLTYPE Initialize(IShellItem *item,DWORD) override {if(initialized)return HRESULT_FROM_WIN32(ERROR_ALREADY_INITIALIZED);if(!item)return E_POINTER;PWSTR path=nullptr;HRESULT hr=item->GetDisplayName(SIGDN_FILESYSPATH,&path);if(SUCCEEDED(hr)){file=path;CoTaskMemFree(path);initialized=true;}return hr;}
     HRESULT STDMETHODCALLTYPE GetThumbnail(UINT edge,HBITMAP *out,WTS_ALPHATYPE *alpha) override {
         if(!out||!alpha)return E_POINTER;*out=nullptr;*alpha=WTSAT_UNKNOWN;
-        if(!initialized)return E_UNEXPECTED;auto id=cover::key(file);
+        if(!initialized)return E_UNEXPECTED;
+        if(viewer_paths::internal(file)){
+            cover::Pixels pixels;if(!cover::load(file,pixels,std::min(1024U,std::max(1U,edge))))return E_FAIL;
+            *out=cover::bitmap(pixels);*alpha=WTSAT_ARGB;return *out?S_OK:E_FAIL;
+        }
+        auto id=cover::key(file);
         if(!id.empty()){
             auto png=cover::cache()+L"\\"+id+L".png";
             if(!cover::exists(png))cover::run(cover::directory(module)+L"\\cover-worker.exe",{L"--ensure",file},35000);
-            cover::Pixels pixels;if(cover::load(png,pixels,std::min(1024U,std::max(1U,edge)))){*out=cover::bitmap(pixels);*alpha=WTSAT_ARGB;return *out?S_OK:E_FAIL;}
+            cover::Pixels pixels;if(cover::load(png,pixels,std::min(1024U,std::max(1U,edge)))){cover::badge(pixels,cover::directory(module),cover::kind(file));*out=cover::bitmap(pixels);*alpha=WTSAT_ARGB;return *out?S_OK:E_FAIL;}
             return E_FAIL;
         }
         return E_FAIL;

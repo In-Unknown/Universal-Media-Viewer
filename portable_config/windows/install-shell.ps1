@@ -1,5 +1,9 @@
-param([switch]$Restore, [string[]]$RepairDefaultsFor=@())
+param([switch]$Restore, [string[]]$RepairDefaultsFor=@(), [switch]$SmallIconsOnly)
 $ErrorActionPreference='Stop'
+if(!$Restore){
+    & (Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'ensure-media-tools.ps1')
+    if($LASTEXITCODE -ne 0){throw 'Media dependency installation failed'}
+}
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $statePath=Join-Path $PSScriptRoot 'shell-state.json'
 $cu=[Microsoft.Win32.Registry]::CurrentUser
@@ -48,14 +52,38 @@ if($Restore){
     return
 }
 $formats=Get-Content (Join-Path $PSScriptRoot 'media-formats.json') -Raw | ConvertFrom-Json
-$iconClsid='{4B04583F-BEF7-456C-B0DE-CB1826A60E33}'
-$coverClsid='{D8E898EE-3B5C-4E66-8A26-F8BD96617131}'
-$shellDll=Join-Path $PSScriptRoot 'media-shell-v4.dll'
+$shellPolicy=Get-Content (Join-Path $PSScriptRoot 'shell-policy.json') -Raw | ConvertFrom-Json
+$iconClsid=$shellPolicy.iconHandler
+$iconDll=Join-Path $PSScriptRoot $shellPolicy.iconProviderPath
+if(!(Test-Path -LiteralPath $iconDll)){throw "Missing $iconDll"}
+Set-Value "Software\Classes\CLSID\$iconClsid\InprocServer32" '' $iconDll
+Set-Value "Software\Classes\CLSID\$iconClsid\InprocServer32" 'ThreadingModel' 'Apartment'
+Set-Value "HKLM\Software\Classes\CLSID\$iconClsid\InprocServer32" '' $iconDll
+Set-Value "HKLM\Software\Classes\CLSID\$iconClsid\InprocServer32" 'ThreadingModel' 'Apartment'
+foreach($kind in @('image','video','audio')){
+    foreach($ext in $formats.$kind){
+        # Extension-level handlers also cover non-mpv UserChoice associations.
+        # Do not change the protected choice or other applications' ProgIDs.
+        Set-Value "Software\Classes\.$ext\shellex\IconHandler" '' $iconClsid
+        Set-Value "Software\Classes\SystemFileAssociations\.$ext\shellex\IconHandler" '' $iconClsid
+    }
+}
+foreach($prog in @('io.mpv.file','io.mpv.image','io.mpv.video','io.mpv.audio','mpv.exe','Applications\mpv.exe')){
+    Set-Value "Software\Classes\$prog\shellex\IconHandler" '' $iconClsid
+    Set-Value "Software\Classes\$prog\DefaultIcon" '' '%1'
+}
+if($SmallIconsOnly){
+    [ShellRefresh]::SHChangeNotify(0x08000000,0x1000,[IntPtr]::Zero,[IntPtr]::Zero)
+    Write-Output 'Updated small-icon handlers; default applications and thumbnail providers unchanged.'
+    return
+}
+$coverClsid=$shellPolicy.thumbnailHandler
+$shellDll=Join-Path $PSScriptRoot $shellPolicy.thumbnailProviderPath
 $thumbClsid='{c5aec3ec-e812-4677-a9a7-4fee1f9aa000}'
-$thumbInterface='{e357fccd-a995-4576-b01f-234630154e96}'
+$thumbInterface=$shellPolicy.thumbnailInterface
 $thumbDll=Join-Path $PSScriptRoot 'Icaros-3.3.6/64-bit/IcarosThumbnailProvider.dll'
 foreach($path in @($thumbDll,$shellDll,(Join-Path $PSScriptRoot 'cover-worker.exe'))){if(!(Test-Path $path)){throw "Missing $path"}}
-foreach($entry in @(@($iconClsid,$shellDll),@($coverClsid,$shellDll),@($thumbClsid,$thumbDll))){
+foreach($entry in @(@($iconClsid,$iconDll),@($coverClsid,$shellDll),@($thumbClsid,$thumbDll))){
     Set-Value "Software\Classes\CLSID\$($entry[0])\InprocServer32" '' $entry[1]
     Set-Value "Software\Classes\CLSID\$($entry[0])\InprocServer32" 'ThreadingModel' 'Apartment'
 }
@@ -63,7 +91,7 @@ foreach($entry in @(@($iconClsid,$shellDll),@($coverClsid,$shellDll),@($thumbCls
 # machine hive. Extension associations and preferences remain per-user.
 Set-Value "HKLM\Software\Classes\CLSID\$thumbClsid\InprocServer32" '' $thumbDll
 Set-Value "HKLM\Software\Classes\CLSID\$thumbClsid\InprocServer32" 'ThreadingModel' 'Apartment'
-Set-Value "HKLM\Software\Classes\CLSID\$iconClsid\InprocServer32" '' $shellDll
+Set-Value "HKLM\Software\Classes\CLSID\$iconClsid\InprocServer32" '' $iconDll
 Set-Value "HKLM\Software\Classes\CLSID\$iconClsid\InprocServer32" 'ThreadingModel' 'Apartment'
 Set-Value "HKLM\Software\Classes\CLSID\$coverClsid\InprocServer32" '' $shellDll
 Set-Value "HKLM\Software\Classes\CLSID\$coverClsid\InprocServer32" 'ThreadingModel' 'Apartment'
@@ -71,10 +99,10 @@ Set-Value "HKLM\Software\Classes\CLSID\$coverClsid\InprocServer32" 'ThreadingMod
 # decoding still happens in timeout-controlled external helper processes.
 Set-Value "HKLM\Software\Classes\CLSID\$coverClsid" 'DisableProcessIsolation' 1 'DWord'
 Set-Value "Software\Classes\CLSID\$coverClsid" 'DisableProcessIsolation' 1 'DWord'
-foreach($exe in @('ffmpeg','ffprobe')){$resolved=Get-Command "$exe.exe" -ErrorAction SilentlyContinue;if($resolved){Set-Value 'Software\mpv-viewer' $exe $resolved.Source}}
+foreach($exe in @('ffmpeg','ffprobe')){$resolved=Join-Path $PSScriptRoot ('ffmpeg/bin/'+$exe+'.exe');if(!(Test-Path -LiteralPath $resolved)){throw "Missing bundled tool: $resolved"};Set-Value 'Software\mpv-viewer' $exe $resolved}
 # Keep one stable application identity when the supported-format list changes.
 # Do not rewrite or delete valid Windows UserChoice entries.
-Set-Value 'Software\Policies\Microsoft\Windows\Explorer' 'NoNewAppAlert' 1 'DWord'
+# Do not set a user-wide Explorer notification policy for a media player.
 Set-Value 'Software\Icaros' 'FrameThresh' 8 'DWord'
 Set-Value 'Software\Icaros' 'UseCoverArt' 1 'DWord'
 Set-Value 'Software\Icaros' 'Offset' 25 'DWord'
@@ -96,21 +124,24 @@ foreach($kind in @('image','video','audio')){
         $key="Software\Classes\.$ext"
         Set-Value $key 'mpv-viewer-kind' $kind
         Set-Value $key 'PerceivedType' $kind
+        # The provider composites our stream-aware badge. Suppress Explorer's app badge.
+        Set-Value $key 'TypeOverlay' ''
+        Set-Value "Software\Classes\SystemFileAssociations\.$ext" 'TypeOverlay' ''
+
         Set-Value "$key\OpenWithProgids" 'io.mpv.file' ''
         Remove-Value "$key\OpenWithProgids" $prog
         Remove-Value "Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.$ext\OpenWithProgids" $prog
         Set-Value 'Software\Classes\Applications\mpv.exe\SupportedTypes' ".$ext" ''
         Set-Value "$capability\FileAssociations" ".$ext" 'io.mpv.file'
-        foreach($identity in @('io.mpv.file',$prog,'Applications\mpv.exe')){Set-Value 'Software\Microsoft\Windows\CurrentVersion\ApplicationAssociationToasts' ($identity+'_.'+$ext) 1 'DWord'}
         # Preserve explicit choices for other applications. Repair requested
         # JPEG aliases below; existing mpv choices retain their shared ProgID.
         $existing=[Microsoft.Win32.Registry]::ClassesRoot.OpenSubKey(".$ext")
         $default=if($existing){$existing.GetValue('');$existing.Dispose()}else{''}
         if(!$default -or $default -match '^(io\.mpv\.|mpv\.exe)') { Set-Value $key '' 'io.mpv.file' }
         # Standard Windows image providers are kept for common raster formats.
-        $nativeImage=$kind -eq 'image' -and $ext -in @('bmp','dib','gif','jpe','jpeg','jpg','jfif','jif','jfi','png','tif','tiff')
-        $provider=if($nativeImage){'{C7657C4A-9F68-40fa-A4DF-96BC08EB3551}'}else{$coverClsid}
-        if($ext -eq 'svg' -and (Test-Path (Join-Path $PSScriptRoot 'resvg-shell/server.dll'))){$provider='{4432C229-DFD0-4B18-8C4D-F58932AF6105}'}
+        $nativeImage=$kind -eq 'image' -and $ext -in $shellPolicy.nativeImageExtensions
+        $provider=if($nativeImage){$shellPolicy.nativeImageThumbnailHandler}else{$coverClsid}
+        if($ext -eq 'svg' -and (Test-Path (Join-Path $PSScriptRoot $shellPolicy.svgProviderPath))){$provider=$shellPolicy.svgThumbnailHandler}
         foreach($shellKey in @("$key\shellex\$thumbInterface","Software\Classes\SystemFileAssociations\.$ext\shellex\$thumbInterface")){
             Set-Value $shellKey '' $provider
         }
@@ -121,19 +152,9 @@ foreach($prog in @('io.mpv.file','io.mpv.image','io.mpv.video','io.mpv.audio','m
     Set-Value "Software\Classes\$prog\DefaultIcon" '' '%1'
 }
 Set-Value 'Software\Classes\io.mpv.file\shell\open\command' '' $command
-foreach($ext in $RepairDefaultsFor){
-    if($ext -notin $formats.image){throw "Default repair is limited to registered image formats: $ext"}
-    $choice="Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.$ext\UserChoice"
-    $key=$cu.OpenSubKey($choice)
-    if($key){
-        $backup=Join-Path $PSScriptRoot "userchoice-$ext-before.reg"
-        $key.Dispose()
-        if(!(Test-Path $backup)){& reg.exe export "HKCU\$choice" $backup /y | Out-Null;if($LASTEXITCODE){throw 'Default-choice backup failed'}}
-        $cu.DeleteSubKeyTree($choice,$false)
-        $remaining=$cu.OpenSubKey($choice)
-        if($remaining){$remaining.Dispose();Write-Warning "Windows protects .$ext UserChoice. Select mpv Viewer in Open with > Always use this app; registration alone cannot replace that choice."}
-    }
-    Set-Value "Software\Classes\.$ext" '' 'io.mpv.file'
+if($RepairDefaultsFor.Count){
+    & (Join-Path $PSScriptRoot 'set-default-associations.ps1') -Extensions $RepairDefaultsFor
+    if($LASTEXITCODE -ne 0){throw 'Default backend verification failed'}
 }
 [ShellRefresh]::SHChangeNotify(0x08000000,0,[IntPtr]::Zero,[IntPtr]::Zero)
 Write-Output ('Installed category icons and thumbnail providers for '+(@($formats.image).Count+@($formats.video).Count+@($formats.audio).Count)+' extensions. Registry backup: '+$statePath)

@@ -1,0 +1,107 @@
+// Event loop only. Policy loading and registry repair are independent modules.
+#ifndef UNICODE
+#define UNICODE
+#endif
+#define _UNICODE
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <sddl.h>
+#include <filesystem>
+#include <fstream>
+#include <string>
+#include <vector>
+#include "association-policy.h"
+#include "association-registry.h"
+#include "association-backend.h"
+namespace {
+std::filesystem::path directory(){wchar_t path[32768];DWORD n=GetModuleFileNameW(nullptr,path,32768);if(!n||n>=32768)return {};return std::filesystem::path(path).parent_path();}
+std::wstring userId(){HANDLE token=nullptr;if(!OpenProcessToken(GetCurrentProcess(),TOKEN_QUERY,&token))return {};DWORD bytes=0;GetTokenInformation(token,TokenUser,nullptr,0,&bytes);std::vector<BYTE> data(bytes);bool ok=GetTokenInformation(token,TokenUser,data.data(),bytes,&bytes)!=0;CloseHandle(token);if(!ok)return {};LPWSTR sid=nullptr;if(!ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(data.data())->User.Sid,&sid))return {};std::wstring result=sid;LocalFree(sid);return result;}
+std::string utf8(const std::wstring& text){int n=WideCharToMultiByte(CP_UTF8,0,text.data(),int(text.size()),nullptr,0,nullptr,nullptr);std::string result(n,0);WideCharToMultiByte(CP_UTF8,0,text.data(),int(text.size()),result.data(),n,nullptr,nullptr);return result;}
+struct Runner {
+    std::filesystem::path dir;
+    std::filesystem::file_time_type formatsTime{},policyTime{};
+    std::unique_ptr<associations::Policy> policy;
+    associations::RepairState repairState;
+    bool stateLoaded=false;
+    uint64_t checks=0,totalChanges=0;
+    bool run(){
+        ++checks;associations::Result result;std::string error;
+        auto folder=dir.parent_path()/L"cache/associations";
+        if(!stateLoaded){
+            stateLoaded=true;
+            try{auto saved=associations::readJson(folder/L"association-repair-state.json");for(auto item=saved->child;item;item=item->next)if(cJSON_IsString(item)&&item->string)repairState.blocked[associations::ascii(item->string)]=associations::ascii(item->valuestring);}catch(...){}
+        }
+        try {
+            auto f=std::filesystem::last_write_time(dir/L"media-formats.json"),p=std::filesystem::last_write_time(dir/L"shell-policy.json");
+            if(!policy||formatsTime!=f||policyTime!=p){auto next=std::make_unique<associations::Policy>(associations::Policy::load(dir));policy=std::move(next);formatsTime=f;policyTime=p;}
+            associations::Registry registry;result=registry.apply(*policy,dir);totalChanges+=result.changes;
+            // Drop obsolete failure records when Windows now resolves correctly,
+            // or when the format was removed from the managed policy.
+            for(auto it=repairState.blocked.begin();it!=repairState.blocked.end();){
+                bool unresolved=false;for(const auto& item:result.defaults)if(item.first==it->first){unresolved=true;break;}
+                if(!unresolved)it=repairState.blocked.erase(it);else ++it;
+            }
+            std::vector<std::wstring> pending;
+            for(const auto& item:result.defaults){
+                if(repairState.permit(item.first,item.second))pending.push_back(item.first);
+                else result.failures.push_back({L"."+item.first,ERROR_RETRY,"Default backend did not persist; automatic retries suspended"});
+            }
+            if(!pending.empty()){
+                DWORD code=associations::setDefaults(dir,pending);
+                // The backend runs in another process. Invalidate this process's
+                // Shell association cache before checking its effective result.
+                SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST|SHCNF_FLUSHNOWAIT,nullptr,nullptr);
+                for(const auto& ext:pending){
+                    wchar_t executable[32768]{};DWORD size=32768;HRESULT query=AssocQueryStringW(ASSOCF_NONE,ASSOCSTR_EXECUTABLE,(L"."+ext).c_str(),L"open",executable,&size);
+                    if(SUCCEEDED(query)&&!_wcsicmp(executable,(dir.parent_path().parent_path()/L"mpv.exe").c_str())){repairState.blocked.erase(ext);++result.changes;++totalChanges;}
+                    else{for(const auto& item:result.defaults)if(item.first==ext)repairState.blocked[ext]=item.second;result.failures.push_back({L"."+ext,LONG(code?code:ERROR_RETRY),"Default backend verification failed"});}
+                }
+            }
+        }catch(const std::exception& e){error=e.what();}
+        // Status is outside the watched windows directory. Failed repairs
+        // are reported, not retried in a busy loop or disguised as success.
+        {
+            std::error_code ec;std::filesystem::create_directories(folder,ec);
+            auto status=folder/L"association-status.json",pending=folder/L"association-status.pending";
+            auto json=associations::Json(cJSON_CreateObject(),cJSON_Delete);cJSON_AddNumberToObject(json.get(),"pid",GetCurrentProcessId());cJSON_AddNumberToObject(json.get(),"checks",double(checks));cJSON_AddNumberToObject(json.get(),"changes",result.changes);cJSON_AddNumberToObject(json.get(),"total_changes",double(totalChanges));
+            cJSON_AddNumberToObject(json.get(),"formats",policy?double(policy->formats.size()):0);cJSON_AddBoolToObject(json.get(),"ok",error.empty()&&result.failures.empty());cJSON_AddStringToObject(json.get(),"error",error.c_str());
+            auto failures=cJSON_AddArrayToObject(json.get(),"failures");for(const auto& failure:result.failures){auto item=cJSON_CreateObject();cJSON_AddStringToObject(item,"key",utf8(failure.key).c_str());cJSON_AddNumberToObject(item,"code",failure.code);cJSON_AddStringToObject(item,"reason",failure.reason.c_str());cJSON_AddItemToArray(failures,item);}
+            char* text=cJSON_PrintUnformatted(json.get());if(text){{std::ofstream file(pending,std::ios::binary);file<<text;}cJSON_free(text);MoveFileExW(pending.c_str(),status.c_str(),MOVEFILE_REPLACE_EXISTING);}
+            auto saved=associations::Json(cJSON_CreateObject(),cJSON_Delete);for(const auto& item:repairState.blocked)cJSON_AddStringToObject(saved.get(),utf8(item.first).c_str(),utf8(item.second).c_str());
+            text=cJSON_PrintUnformatted(saved.get());if(text){std::ofstream file(folder/L"association-repair-state.json",std::ios::binary);file<<text;cJSON_free(text);}
+        }
+        return error.empty()&&result.failures.empty();
+    }
+};
+}
+int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
+    auto dir=directory();auto sid=userId();if(dir.empty()||sid.empty())return 1;
+    int argc=0;LPWSTR* argv=CommandLineToArgvW(GetCommandLineW(),&argc);std::wstring mode=argc>1?argv[1]:L"--once";LocalFree(argv);
+    auto stem=L"Local\\mpv-media-association-"+sid;
+    if(mode==L"--stop"){HANDLE event=OpenEventW(EVENT_MODIFY_STATE,FALSE,(stem+L"-stop").c_str());if(event){SetEvent(event);CloseHandle(event);}return 0;}
+    Runner runner;runner.dir=dir;
+    if(mode==L"--once")return runner.run()?0:1;
+    if(mode!=L"--watch")return 2;
+    HANDLE mutex=CreateMutexW(nullptr,TRUE,(stem+L"-owner").c_str());if(!mutex)return 1;if(GetLastError()==ERROR_ALREADY_EXISTS){CloseHandle(mutex);return 0;}
+    HANDLE events[5]={CreateEventW(nullptr,TRUE,FALSE,(stem+L"-stop").c_str()),CreateEventW(nullptr,FALSE,FALSE,nullptr),CreateEventW(nullptr,FALSE,FALSE,nullptr),CreateEventW(nullptr,FALSE,FALSE,nullptr),FindFirstChangeNotificationW(dir.c_str(),FALSE,FILE_NOTIFY_CHANGE_LAST_WRITE|FILE_NOTIFY_CHANGE_FILE_NAME)};
+    HKEY keys[3]{};const wchar_t* paths[]={L"Software\\Classes",L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts",L"Software\\mpv-viewer"};bool ok=true;
+    for(auto event:events)if(!event||event==INVALID_HANDLE_VALUE)ok=false;
+    for(int i=0;i<3&&ok;++i)if(RegCreateKeyExW(HKEY_CURRENT_USER,paths[i],0,nullptr,0,KEY_NOTIFY,nullptr,&keys[i],nullptr)!=ERROR_SUCCESS)ok=false;
+    if(ok){
+        for(int i=0;i<3;++i)RegNotifyChangeKeyValue(keys[i],TRUE,REG_NOTIFY_CHANGE_NAME|REG_NOTIFY_CHANGE_LAST_SET,events[i+1],TRUE);
+        runner.run();
+        while(true){DWORD result=WaitForMultipleObjects(5,events,FALSE,INFINITE);if(result==WAIT_OBJECT_0||result==WAIT_FAILED)break;
+            int index=int(result-WAIT_OBJECT_0)-1;if(index<0||index>3)break;
+            if(index==3){if(!FindNextChangeNotification(events[4]))break;}
+            else if(RegNotifyChangeKeyValue(keys[index],TRUE,REG_NOTIFY_CHANGE_NAME|REG_NOTIFY_CHANGE_LAST_SET,events[index+1],TRUE)!=ERROR_SUCCESS)break;
+            if(WaitForSingleObject(events[0],100)==WAIT_OBJECT_0)break;
+            runner.run();
+        }
+    }
+    for(auto key:keys)if(key)RegCloseKey(key);
+    for(int i=0;i<4;++i)if(events[i])CloseHandle(events[i]);
+    if(events[4]!=INVALID_HANDLE_VALUE)FindCloseChangeNotification(events[4]);
+    ReleaseMutex(mutex);CloseHandle(mutex);return ok?0:1;
+}

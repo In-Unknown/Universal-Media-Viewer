@@ -3,7 +3,8 @@
 local ffi,bit,utils=require 'ffi',require 'bit',require 'mp.utils'
 local M={key='',ready=false,footer='29232D',accent={146,104,185},uploads=0}
 local saved_keepaspect,saved_sub_visibility,generation,job=nil,nil,0,nil
-local path=utils.join_path(os.getenv('TEMP'),'mpv-audio-theme-'..mp.get_property_number('pid')..'.bmp')
+local paths=assert(loadfile(mp.find_config_file('script-modules/viewer-paths.lua')))()
+local path=paths.file('mpv-audio-theme-'..mp.get_property_number('pid')..'.bmp')
 local palettes={{64,41,84},{34,67,63},{47,58,84},{81,52,48},{74,61,36},{51,65,78},{72,44,67},{42,65,51}}
 local cache={}
 local waiting,notify=false,nil

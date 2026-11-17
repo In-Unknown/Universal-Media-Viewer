@@ -1,9 +1,9 @@
 -- Shared mode policy. Keep image detection and image-list counting together.
 local M={extensions={}}
-for ext in ('apng avif bmp dib dpx exr gif hdr heic heif ico j2k j2c jpc jp2 jpx jpe jpeg jpg jfif jif jfi jxl pam pbm pcx pfm pgm png pnm ppm qoi svg tga tif tiff webp xbm xpm'):gmatch('%S+') do M.extensions[ext]=true end
+local source=assert(loadfile(mp.find_config_file('script-modules/viewer-media-source.lua')))()
+for _,ext in ipairs(mp.get_property_native('options/image-exts') or {}) do M.extensions[ext]=true end
 function M.image_path(path)
-    local ext=tostring(path or ''):gsub('[?#].*$',''):match('%.([^./\\]+)$')
-    return ext and M.extensions[ext:lower()] or false
+    return source.kind(path)=='image'
 end
 -- Decoded tracks are authoritative. Album art is not moving video and an
 -- extension cannot turn a real movie into a photo (or a song into a movie).
