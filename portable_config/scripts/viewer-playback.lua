@@ -36,7 +36,8 @@ mp.observe_property('user-data/viewer/mode','native',function(_,mode)
     if mode=='image' then
         if shuffled then mp.commandv('playlist-unshuffle');shuffled=false end
         mp.set_property('loop-file','no')
-        mp.set_property('loop-playlist','no');mp.set_property('keep-open','yes')
+        mp.set_property('loop-playlist','no')
+        mp.set_property('keep-open',mp.get_property_native('user-data/viewer/image-stream',{}).active and 'always' or 'yes')
     elseif mode=='audio' or mode=='video' then apply() end
 end)
 mp.register_event('file-loaded',function() mp.add_timeout(0,apply) end)

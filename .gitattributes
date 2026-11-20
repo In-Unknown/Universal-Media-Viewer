@@ -8,3 +8,6 @@ task-records/** -text whitespace=-trailing-space,-blank-at-eof
 portable_config/windows/third-party/** -text whitespace=-trailing-space,-blank-at-eof
 portable_config/windows/ncmdump/** -text whitespace=-trailing-space,-blank-at-eof
 portable_config/windows/ffmpeg-headers/** -text whitespace=-trailing-space,-blank-at-eof
+portable_config/windows/large-image-licenses/** -text whitespace=-trailing-space,-blank-at-eof
+# Upstream seven-character Markdown underlines are not conflict markers.
+portable_config/windows/large-image-licenses/libjpeg-turbo/README.md conflict-marker-size=32

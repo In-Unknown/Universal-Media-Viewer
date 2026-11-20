@@ -156,15 +156,6 @@ static std::wstring fit(const std::wstring& text,bool plural,int width,UINT dpi)
     }
     SelectObject(dc,previous);DeleteObject(font);ReleaseDC(nullptr,dc);return result;
 }
-static std::wstring caption_id(int kind,const std::wstring& full,const std::wstring& label){
-    // Explorer caches a running group's caption by AppID. Version only the
-    // caption identity, shared by every member, to make changes visible without
-    // hiding windows, restarting Explorer or changing taskbar preferences.
-    uint64_t hash=14695981039346656037ULL;
-    for(wchar_t ch:full+L"\n"+label){hash^=static_cast<uint16_t>(ch);hash*=1099511628211ULL;}
-    wchar_t suffix[32];swprintf(suffix,32,L".Names.%016llx",static_cast<unsigned long long>(hash));
-    return std::wstring(ids[kind])+suffix;
-}
 extern "C" __declspec(dllexport) int viewer_taskbar_name(HWND window,int kind,const wchar_t* file,
     wchar_t* full,int full_size,wchar_t* label,int label_size,int* available,wchar_t* app_id,int id_size){
     DWORD pid=0;GetWindowThreadProcessId(window,&pid);
@@ -228,13 +219,16 @@ extern "C" __declspec(dllexport) int viewer_taskbar_name(HWND window,int kind,co
     else if(GetTickCount64()-pending_since>=1800)stable_width=pending_width;
     *available=stable_width;
     auto shortened=fit(text,plural,*available,dpi);
-    auto identity=caption_id(kind,text,shortened);
+    // Captions are mutable content, not a new taskbar group identity.
+    auto identity=std::wstring(ids[kind]);
     if(members.values.empty())members.values.push_back({window,0,file});
     for(const auto& member:members.values){
         IPropertyStore* target=nullptr;
         hr=SHGetPropertyStoreForWindow(member.window,IID_PPV_ARGS(&target));
         if(FAILED(hr))continue; // A member can close during enumeration.
-        if(get_text(target,PKEY_AppUserModel_ID)!=identity){
+        if(get_text(target,PKEY_AppUserModel_ID)!=identity ||
+           get_text(target,full_key)!=text ||
+           get_text(target,PKEY_AppUserModel_RelaunchDisplayNameResource)!=shortened){
             hr=text_property(target,PKEY_AppUserModel_RelaunchDisplayNameResource,shortened.c_str());
             if(SUCCEEDED(hr))hr=text_property(target,full_key,text.c_str());
             if(SUCCEEDED(hr))hr=text_property(target,width_key,std::to_wstring(*available).c_str());

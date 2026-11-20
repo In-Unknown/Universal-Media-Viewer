@@ -59,7 +59,7 @@ local function root()
         toggle('窗口置顶','ontop'),command('退出播放器','quit'),
     } end
     if photo then return {
-        action('复制图片',cmd('script-message-to','viewer_clipboard','copy-image'),'Ctrl+C'),
+        action(mp.get_property_native('user-data/viewer/image-stream',{}).active and '复制当前可见区域' or '复制图片',cmd('script-message-to','viewer_clipboard','copy-image'),'Ctrl+C'),
         action('复制图片文件',cmd('script-message-to','viewer_clipboard','copy-file')),
         action('打开图片…',function() helper('open') end),
         command('上一张图片','script-message-to','viewer_playback','adjacent','-1'),
@@ -69,6 +69,7 @@ local function root()
         action('放大图片',cmd('script-message-to','viewer_ui','zoom-center',.16)),
         action('缩小图片',cmd('script-message-to','viewer_ui','zoom-center',-.16)),
         action('适应窗口',cmd('script-binding','viewer_ui/reset-image')),
+        action('原始大小（1:1）',cmd('script-message-to','viewer_ui','actual-size'),'1'),
         action(bool('fullscreen') and '退出全屏' or '全屏查看',cmd('no-osd','cycle','fullscreen'),'F11'),
         action('图片信息',cmd('script-message-to','viewer_ui','toggle-info'),'I'),
         toggle('窗口置顶','ontop'),

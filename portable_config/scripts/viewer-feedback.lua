@@ -32,9 +32,9 @@ local function animate()
     if not timer:is_enabled() then timer:resume() end
     render()
 end
-local function show_toast(value)
+local function show_toast(value,duration)
     if not value or value=='' then return end
-    toast={text=value,start=mp.get_time(),duration=2.2}
+    toast={text=value,start=mp.get_time(),duration=duration or 2.2}
     animate()
 end
 render=function()
@@ -86,11 +86,16 @@ render=function()
     mp.set_property_native('user-data/viewer/boost-hud',boost_state)
     mp.set_property_native('user-data/viewer/toast',toast_state)
     overlay.res_x=d.w;overlay.res_y=d.h;overlay.data=a.text;overlay:update()
-    if not toast and boost<=0 then timer:kill() end
+    if boost<=0 and (not toast or (toast.duration==math.huge and now-toast.start>=.22)) then timer:kill() end
 end
 timer=mp.add_periodic_timer(1/30,render)
 timer:kill()
-mp.register_script_message('toast',show_toast)
+mp.register_script_message('toast',function(value) show_toast(value) end)
+mp.observe_property('user-data/viewer/image-stream-status','native',function(_,state)
+    if state and state.phase=='error' then
+        show_toast('图片加载失败：'..(state.message or '读取进程异常结束'),math.huge)
+    elseif toast and toast.duration==math.huge then toast=nil;render() end
+end)
 mp.observe_property('user-data/viewer/boost-speed','number',function(_,value)
     value=value or 0
     if boost<=0 and value>0 then boost_started=mp.get_time();toast=nil end

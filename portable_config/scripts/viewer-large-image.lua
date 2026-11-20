@@ -7,6 +7,7 @@ mp.add_hook('on_preloaded',50,function()
         if filter.label=='viewer-large-image' then mp.commandv('vf','remove','@viewer-large-image');break end
     end
     mp.set_property_native('user-data/viewer/large-image',{})
+    if mp.get_property_native('user-data/viewer/image-stream',{}).active then return end
     if not media.current_image() then return end
     local track=mp.get_property_native('current-tracks/video') or {}
     local h=metadata.read(mp.get_property('path',''))

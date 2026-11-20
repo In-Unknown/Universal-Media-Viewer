@@ -5,6 +5,7 @@
 #include <propsys.h>
 #include <cmath>
 #include <map>
+#include "folder-preview.h"
 using namespace cover;
 static std::wstring base;
 static bool skipNative=false; // Diagnostic mode exercises the recovery path.
@@ -24,15 +25,21 @@ static double score(const Pixels &p){double sum=0,sq=0,n=0;for(size_t i=0;i<p.da
 static bool classify(const std::wstring &file,const std::wstring &stem,const std::wstring &input){
     auto tool=executable(L"ffprobe");if(tool.empty())return false;
     auto output=stem+L".streams";
-    DWORD code=run(tool,{L"-v",L"error",L"-show_entries",L"stream=codec_type:stream_disposition=attached_pic",L"-of",L"compact=p=0",input},2500,output);
-    bool audio=false,video=false;FILE *f=_wfopen(output.c_str(),L"rb");
+    DWORD code=run(tool,{L"-v",L"error",L"-show_entries",L"stream=codec_type,codec_name,width,height:stream_disposition=attached_pic:format=format_name",L"-of",L"compact=p=0",input},2500,output);
+    bool audio=false,video=false,image=false;FILE *f=_wfopen(output.c_str(),L"rb");
     if(f){char line[2048];while(fgets(line,sizeof(line),f)){
         if(strstr(line,"codec_type=audio"))audio=true;
-        if(strstr(line,"codec_type=video")&&!strstr(line,"attached_pic=1"))video=true;
+        if(strstr(line,"codec_type=video")&&!strstr(line,"codec_name=unknown")&&!strstr(line,"attached_pic=1"))video=true;
+        if(strstr(line,"format_name=")){
+            std::string format=strstr(line,"format_name=")+12;
+            format.erase(format.find_last_not_of("\r\n")+1);
+            image=format=="image2"||format=="image2pipe"||format=="gif"||format=="apng"||
+                format=="ico"||format=="jpegxl_anim"||
+                (format.size()>5&&format.substr(format.size()-5)=="_pipe");
+        }
     }fclose(f);}DeleteFileW(output.c_str());
     if(code!=0||(!audio&&!video))return false;
-    auto declared=media_source::declaredKind(base,file);
-    std::wstring value=video?((declared=="image"||extensionKind(file)==L"image")?L"image":L"video"):L"audio";
+    std::wstring value=video?(image?L"image":L"video"):L"audio";
     auto pending=stem+L".kind.pending";
     return write(pending,value.data(),DWORD(value.size()*2))&&MoveFileExW(pending.c_str(),(stem+L".kind").c_str(),MOVEFILE_REPLACE_EXISTING);
 }
@@ -54,21 +61,34 @@ static void refresh(const std::wstring &file){
 }
 static bool generate(const std::wstring &file){
     auto id=key(file);if(id.empty()||viewer_paths::ensure(cache()).empty())return false;auto stem=cache()+L"\\"+id;
-    if(exists(stem+L".ico")&&exists(stem+L".png"))return true;
+    if(exists(stem+L".validated")&&exists(stem+L".ico")&&exists(stem+L".png"))return true;
     if(exists(stem+L".fail")&&age(stem+L".fail")<300)return false;
     HANDLE lock=CreateMutexW(nullptr,FALSE,(L"Local\\mpv-cover-"+id).c_str());if(!lock)return false;
     DWORD acquired=WaitForSingleObject(lock,25000);if(acquired!=WAIT_OBJECT_0&&acquired!=WAIT_ABANDONED){CloseHandle(lock);return false;}
-    if(exists(stem+L".ico")){ReleaseMutex(lock);CloseHandle(lock);return true;}
+    if(exists(stem+L".validated")&&exists(stem+L".ico")){ReleaseMutex(lock);CloseHandle(lock);return true;}
     HANDLE slots=CreateSemaphoreW(nullptr,2,2,L"Local\\mpv-cover-decode-slots-v2");
     if(!slots||WaitForSingleObject(slots,10000)!=WAIT_OBJECT_0){if(slots)CloseHandle(slots);ReleaseMutex(lock);CloseHandle(lock);return false;}
     media_source::Input media(base,file);
     if(media.path().empty()){ReleaseSemaphore(slots,1,nullptr);CloseHandle(slots);ReleaseMutex(lock);CloseHandle(lock);return false;}
     const auto& input=media.path();
     bool classified=classify(file,stem,input);
+    // A generic Shell provider may return a document preview. Do not accept
+    // that as media when no actual stream has been identified.
+    if(!classified){
+        DeleteFileW((stem+L".ico").c_str());DeleteFileW((stem+L".png").c_str());
+        DeleteFileW((stem+L".shell.ico").c_str());DeleteFileW((stem+L".kind").c_str());
+        write(stem+L".fail",L"",0);
+        ReleaseSemaphore(slots,1,nullptr);CloseHandle(slots);ReleaseMutex(lock);CloseHandle(lock);
+        return false;
+    }
     ULONGLONG started=GetTickCount64();auto candidate=stem+L".candidate.png",best=stem+L".best.png";std::wstring method;double bestScore=-1;bool video=kind(file)==L"video";
     auto accept=[&](const wchar_t *label){Pixels p;if(!load(candidate,p))return false;double value=score(p);if(value>bestScore){CopyFileW(candidate.c_str(),best.c_str(),FALSE);bestScore=value;method=label;}DeleteFileW(candidate.c_str());return !video||value>12;};
     bool satisfied=false;
-    if(!skipNative&&!media.replaced(file)&&run(base+L"\\cover-worker.exe",{L"--native",file,candidate},4000)==0)satisfied=accept(L"native");
+    // Content-probed images only. The native reader validates EXR/TIFF headers;
+    // it shares a bounded overview with the player, avoiding full-frame EXR
+    // allocation inside a generic FFmpeg/WIC thumbnail decode.
+    if(kind(file)==L"image"&&run(base+L"\\viewer-image-worker-v4.exe",{L"--preview",file,candidate},12000)==0)satisfied=accept(L"image-preview");
+    if(!satisfied&&!skipNative&&!media.replaced(file)&&run(base+L"\\cover-worker.exe",{L"--native",file,candidate},4000)==0)satisfied=accept(L"native");
     double duration=0;auto ffmpeg=executable(L"ffmpeg"),ffprobe=executable(L"ffprobe");
     if(!satisfied&&video&&!ffprobe.empty()){
         auto durationFile=stem+L".duration";
@@ -96,7 +116,7 @@ static bool generate(const std::wstring &file){
     if(bestScore>=0&&id==key(file)){
         auto icon=stem+L".pending.ico";
         if(icons(best,icon)&&MoveFileExW(best.c_str(),(stem+L".png").c_str(),MOVEFILE_REPLACE_EXISTING)&&MoveFileExW(icon.c_str(),(stem+L".ico").c_str(),MOVEFILE_REPLACE_EXISTING)){
-            DeleteFileW((stem+L".fail").c_str());ok=true;
+            DeleteFileW((stem+L".fail").c_str());ok=write(stem+L".validated",L"",0);
             auto info=method+L" elapsed_ms="+std::to_wstring(GetTickCount64()-started);write(stem+L".info",info.data(),DWORD(info.size()*2));
         }else DeleteFileW(icon.c_str());
     }
@@ -123,6 +143,12 @@ int wmain(int argc,wchar_t **argv){
     if(argc<2)return 2;
     if(argc>=3&&wcscmp(argv[1],L"--queue")&&viewer_paths::internal(argv[2]))return ERROR_NOT_SUPPORTED;
     base=directory();CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);int code=1;
+    if(argc==3&&!wcscmp(argv[1],L"--refresh-thumbnail")){
+        auto result=folder_preview::extract(argv[2]);CoUninitialize();return result==S_FALSE?2:FAILED(result)?1:0;
+    }
+    if(argc==3&&!wcscmp(argv[1],L"--refresh-video-folders")){
+        code=folder_preview::onVideoOpen(base,argv[2]);CoUninitialize();return code;
+    }
     if(!wcscmp(argv[1],L"--native")&&argc==4)code=native(argv[2],argv[3])?0:1;
     else if(!wcscmp(argv[1],L"--ensure")&&argc==3)code=generate(argv[2])?0:1;
     else if(!wcscmp(argv[1],L"--icon")&&argc==3){

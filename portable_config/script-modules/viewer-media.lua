@@ -8,6 +8,7 @@ end
 -- Decoded tracks are authoritative. Album art is not moving video and an
 -- extension cannot turn a real movie into a photo (or a song into a movie).
 function M.mode(tracks)
+    if mp.get_property_native('user-data/viewer/image-stream',{}).active then return 'image' end
     local audio,image,video=false,false,false
     for _,t in ipairs(tracks or mp.get_property_native('track-list') or {}) do
         if not t.external then

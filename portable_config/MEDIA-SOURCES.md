@@ -30,6 +30,183 @@ presentation do not add format-specific branches.
 
 ## Categories and directory playlists
 
+### Layered TIFF and Photoshop merged images
+
+`image-composite-source.h` serves TIFF/PSD/PSB through the same seekable input
+service. It reads saved merged pixels, skips layer data, and never modifies the
+document or approximates Photoshop blending. TIFF exposes the first directory's
+strips/tiles using a compact replacement directory, retaining decoder tags,
+orientation and ICC. Classic TIFF (both endian orders) and BigTIFF are accepted;
+the resulting single-image TIFF must fit 32-bit offsets. Multipage files show
+the first page. Ancillary EXIF/XMP, thumbnails and SubIFDs are not forwarded.
+
+PSD/PSB retain color-mode data and resources including ICC. PSB headers and RLE
+row lengths are normalized for the PSD decoder. RAW/RLE stay source-backed;
+ZIP and 8/16-bit ZIP prediction expand losslessly, with 256 MiB per-image and
+384 MiB per-service decoded ZIP budgets. 32-bit ZIP prediction and PSB RLE rows
+over 65535 compressed bytes are rejected. Other bit depths/color modes remain
+subject to the bundled decoder. HasRealMergedData=false in Version Info is
+rejected: save with Maximize Compatibility; missing merged images are not
+reconstructed from layers.
+
+Bounded TIFF-directory and PSD-header dimension reads in viewer-metadata.lua
+avoid decoding pixels just to discover dimensions. TIFF above 16000 pixels on
+either axis now uses the full-resolution viewport reader described below.
+The older 16000-pixel safety filter remains for formats without a region reader
+(including oversized PSD/PSB); that fallback does not provide original-pixel zoom.
+
+`tests/image-composite-source.py --output <directory> [--sample <TIFF>]` compares
+pixels for TIFF RAW/LZW/PackBits/Deflate, BigTIFF and big-endian TIFF, preserves
+ICC, checks byte ranges, and validates PSD/PSB RAW/RLE/ZIP/prediction fixtures.
+The supplied 3,343,105,308-byte TIFF exposes 44,795,586 bytes (216 bytes of metadata).
+All 790x18901 merged RGB pixels match the original strip exactly. The former
+669x16000 display proxy is superseded for this TIFF by original-resolution regions.
+PSD/PSB validation uses generated fixtures; arbitrary Photoshop documents and
+all CMYK/Lab/HDR/profile combinations have not been validated.
+
+### Resident EXR/TIFF image pyramid and GPU pages
+
+`viewer-image-stream.lua` runs before the ordinary virtual-input adapter. Local
+EXR and supported RGB/RGBA TIFF saved composites use `viewer-image-worker-v4.exe`
+(protocol 5). The original path and directory playlist remain authoritative;
+unsupported/corrupt images stay selected on an error canvas, never silently open
+a neighbor. GPU-next is required. The ordinary PSD/PSB merged-image adapter is
+unchanged; this is not a general Photoshop layer compositor.
+
+TIFF routing no longer changes at 16000 pixels: adjacent 790x18901 and
+790x15129 composites share the same renderer. Small TIFF layouts outside this
+reader (grayscale, CMYK, orientation, etc.) retain the native decoder when its
+dimensions fit the native limit; malformed data/ICC is not silently ignored.
+During a file change, stop the old producer but retain its shader, source color
+declaration and geometry until on_preloaded replaces the shader list atomically.
+Retained shader files stay on disk until detached. Packets include a source
+instance token split into three exactly representable integers; a previous file's
+last packet cannot initialize the new GPU cache. See [handoff regression](../task-records/2026-11-21-viewer-regression.md).
+
+The worker reads TIFF's saved first merged image through its compact IFD adapter,
+skipping private layer data. The supplied 3.34 GB TIFF contains only 44.8 MB of
+RGB merged pixels (790x18901). Untagged RGB8/16 uses an exact sRGB decoding LUT;
+embedded ICC still uses LittleCMS. Known sRGB/P3/Adobe RGB/Rec.2020 matrix profiles
+retain their gamut; other ICC uses a Rec.2020 working space. Invalid ICC errors.
+Associated alpha is unpremultiplied for input conversion and premultiplied for
+filtering. OpenEXR uses up to 12 decoder threads and 256-row batches. The supplied
+RGB HALF EXR is stored as native packed HALF without expanding to float32; EXR
+with other channel types/chromaticities uses transformed float32.
+
+Full original pixels and a 2x area-average mip pyramid remain in RAM for the
+current image. Filtering is linear and premultiplied. This is not a reduced
+replacement source: level 0 contains every source pixel. The 64K RGB HALF source
+uses 12 GiB plus about 4 GiB of mips. TIFF uses about 228 MiB. Allocation rejects
+caches larger than half total RAM or 70% of currently available RAM, explicitly;
+a bounded scratch-file fallback is not implemented. No 16 GiB cache is silently
+written to disk. The older disk-ROI implementation remains for historical source
+reference but is not selected by the production script.
+
+256x256 GPU pages live in persistent libplacebo STORAGE textures. Up to 1024
+rgba16f slots consume 512 MiB. If every mip fits (418 pages for the supplied TIFF),
+all pages are pinned: subsequent zoom/pan sends **zero image pixels**. Otherwise
+coarse levels are pinned, visible pages use LRU with one-page overscan, and adjacent
+zoom levels are prefetched. Slots carry source coordinates and packet generations;
+a stale page-table entry cannot display a reused slot. Redraws are idempotent and
+older packet generations cannot overwrite newer slots.
+
+Each incremental packet is 1024x1025 planar `gbrapf32`, at most 16 tiles, about
+16.0 MiB including metadata. Encoded extended sRGB, declared working primaries,
+full range and premultiplied alpha preserve the existing output contract. MAIN
+copies encoded texels into GPU storage without an extra half-float linear/encoded
+round trip. At 100% and above it returns exact stored texels; below 100% it decodes
+samples, interpolates the linear mip pyramid and re-encodes once. Native mpv still
+performs output color management and canvas composition. No source-color gray
+fill, exposure compensation, ICC/HDR disabling or delayed boundary mask is used.
+The GPU display pipeline still has half intermediates: this is not lossless
+float32/16-bit export, and zoom cannot invent detail beyond the original pixels.
+
+The header/listener become ready before pixel allocation and decoding, so the
+window can open at its final source-derived size during loading. Source geometry
+is not inferred from the square packet. The shader is installed in on_preloaded;
+empty packets keep the VO clock alive until the current shader's executed upload
+pass is confirmed. Fixed packet-count/timestamp handshakes are forbidden. Frame
+dropping and interpolation are disabled for this packet input only. Camera updates remain
+atomic uniforms; requests are published at up to 60 Hz. Pausing a fully resident
+image does not stop GPU camera redraws. The CPU status reports **sent** pages,
+not GPU acknowledgment; acceptance uses the shader's test-only `audit_pages`
+map AND independent pixel comparisons after resize/fullscreen/restore. MAIN may
+already be cropped by libplacebo: the packet input must stay uncropped using fixed
+native geometry. Signature/dimension guards reject malformed uploads. Chrome
+margins belong to the final display shader, not native packet cropping.
+
+Allocation retains the physical RAM budget and retries transient physical/commit
+shortages for at most two seconds. Errors remain visible instead of disappearing
+into a gray canvas. Final decode_ms belongs to viewport status, not the early
+ready message. On quit retain the last renderer/geometry until VO teardown;
+file-local geometry restoration would otherwise reshape the last visible frame.
+
+The tile path now publishes a `preview` phase before full EXR decoding. Its
+bounded float overview shares the exact image's coordinate and color pipeline;
+it cannot replace level-0 detail. Cold previews sample scanlines, while subsequent
+opens reuse the exact reduced image saved after full decoding. Cache records in
+`cache/image-previews-v1` are at most 512x512 RGBA float, atomically published
+under a per-source lock and trimmed to 256 MiB. They are separate from the
+resident full-resolution RAM pyramid. The source worker also exposes
+`--preview source output.png` for the content-validated Shell cover pipeline.
+Only that PNG export applies an SDR sRGB output transform. Taskbar icons for
+tiled sources request this source cover rather than capturing the loading window.
+See `tests/image-previews.py` for actual presented-window, installed-HICON and
+Windows Shell pixel verification; application-cache-cold is not disk-cache-cold.
+
+Press **1** / **原始大小（1:1）** for one source pixel per display pixel. The ceiling
+is at least 12800% of original pixels, including 64K sources. Original-coordinate
+sampling has no fixed 4096x2560 ROI resolution cap. Copy-visible/save-window
+behavior is unchanged; copying the original file preserves all original data.
+Switch/close aborts the worker and restores file-local transport state.
+
+Supported native readers remain scanline RGB(A) EXR with full-resolution RGB;
+top-left contiguous scanline RGB(A) TIFF, unsigned 8/16 bit. Deep/tiled EXR,
+arbitrary multipart/layer selection, tiled/planar/CMYK/oriented large TIFF and
+full layered PSD/PSB rendering are outside this path. Other oversized formats
+(including PNG) still use the legacy 16000-axis filter: do not claim universal
+full-resolution support. HDR displays, arbitrary ICC intents, driver/device loss
+and memory-pressure fallback have not passed comprehensive acceptance.
+
+Reproducible tests:
+
+- `large-image-oracle.py --source <file> --output <dir> --presented`: independent
+  TIFF strip bytes / Python OpenEXR source values against native PNG output at
+  distant 100% and 400% views. Real window capture is included.
+- `image-tile-interaction.py --output <dir> [--gpu-api opengl] [--minimize-upload]`:
+  every GPU page, 44 changing views (12.5%-12800%), single-pixel synthetic detail,
+  cross-tile interpolation, resize, pause and no further uploads. Window capture
+  does not invoke mpv screenshot redraw. Timings include capture/IPC overhead.
+- `image-tile-large-interaction.py --source <EXR> --output <dir>`: cold/revisited
+  distant regions and 12800% against independent original values, recording
+  actual refinement latency rather than just worker completion.
+- `image-tile-startup.py --source <supplied TIFF> --output <dir>`: three launches
+  versus its independently exported PNG; checks complete GPU residency. PNG's
+  legacy dimension cap makes this an opening-speed comparison only.
+- `large-image-color.py`: all 256 grays, 16-bit ramp and independent linear P3
+  reference. Direct native ICC mapping still differs by up to 12/255 on saturated
+  fixture colors; this difference is recorded, not hidden by relaxed tolerances.
+- `large-image-lifecycle.py`: directory peers, failed-source identity, actual-size,
+  wheel requests, pause, cleanup and rapid cancellation.
+- `image-stream-lifecycle.py --source <file> --output <dir> --repeat 10`: first
+  visible client dimensions, repeated fresh opens, non-gray content and closing
+  frames. Only test-owned processes are closed. Polling does not certify scanout.
+- `image-tile-large-interaction.py --transitions --source <EXR> --output <dir>`:
+  independent EXR pixels after resize, maximize/fullscreen and restoration.
+- `image-resize-frames.py --output <dir>`: strict intermediate-frame square
+  fiducials. Currently FAILS for whole-window presentation stretching; keep this
+  failure visible rather than accepting only settled frames. See
+  [transition audit](../task-records/2026-11-21-viewer-regression.md).
+- `image-directory-handoff.py --source <TIFF> --output <dir> --repeat 12
+  [--window-width 1095]`: real adjacent actions, transition-frame comparisons
+  against independently decoded original/mip pixels, and exact settled pixels.
+
+Build with `windows/build-large-image.ps1` (MSYS2 OpenEXR/libtiff/LittleCMS). Runtime
+needs neither Python nor MSYS2/PATH. The script deploys dependencies/licenses and
+SHA-256 inventory by safe executable replacement, preserving running players.
+Measured results and professional-rendering design rationale are in
+[the GPU cache report](../task-records/2026-11-21-viewer-regression.md).
+
 `windows/media-source-formats.conf` is the adapter declaration, for example:
 
 ```ini

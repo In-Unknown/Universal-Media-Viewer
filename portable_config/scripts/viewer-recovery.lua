@@ -10,6 +10,7 @@ local graph_key
 local published_at=0
 local label='viewer-recovery-clock'
 local function has_video()
+    if mp.get_property_native('user-data/viewer/image-stream',{}).active then return false end
     local t=mp.get_property_native('current-tracks/video')
     if not t then
         for _,track in ipairs(mp.get_property_native('track-list') or {}) do

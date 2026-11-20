@@ -77,7 +77,7 @@ inline void kick(const std::wstring &base){
 }
 inline void enqueue(const std::wstring &base,const std::wstring &file,const std::wstring &id){
     if(id.empty()||viewer_paths::internal(file)||viewer_paths::ensure(cache()).empty())return;auto stem=cache()+L"\\"+id;
-    if(exists(stem+L".ico")||(exists(stem+L".fail")&&age(stem+L".fail")<300))return;
+    if((exists(stem+L".ico")&&exists(stem+L".validated"))||(exists(stem+L".fail")&&age(stem+L".fail")<300))return;
     auto tmp=stem+L"."+std::to_wstring(GetCurrentProcessId())+L".pending";
     if(write(tmp,file.data(),DWORD(file.size()*2)))MoveFileExW(tmp.c_str(),(stem+L".job").c_str(),MOVEFILE_REPLACE_EXISTING);
     kick(base);

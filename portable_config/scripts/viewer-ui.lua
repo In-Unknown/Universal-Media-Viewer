@@ -84,8 +84,33 @@ local function reset_view()
 end
 local function fit_window()
     local d,s,top,bw,bottom=geometry()
-    window.fit_initial(image_mode,math.floor(top+bottom+.5),image_zoom.aspect())
+    local aspect,height,maxw,maxh
+    if image_mode then aspect,height,maxw,maxh=image_zoom.window_fit() end
+    window.fit_initial(image_mode,math.floor(top+bottom+.5),aspect or image_zoom.aspect(),height,maxw,maxh)
 end
+-- Let the VO create the first video window at its final size. The old delayed
+-- native.fit() showed the source-sized window for ~80 ms before enlarging it.
+-- Native autofit uses the selected stream's decoded aspect/SAR/rotation and
+-- target monitor work area; no guessed dimensions or visibility timer needed.
+mp.add_hook('on_preloaded',60,function()
+    if mp.get_property_native('user-data/viewer/window-fitted',false)
+        or mp.get_property_native('vo-configured',false)
+        or mp.get_property_native('user-data/viewer/image-stream',{}).active
+        or mp.get_property('options/vid')=='no' then return end
+    local moving=false
+    for _,track in ipairs(mp.get_property_native('track-list',{})) do
+        if track.type=='video' and not track.external and not track.albumart and not track.image then moving=true;break end
+    end
+    if not moving then return end
+    -- Explicit geometry remains authoritative. Otherwise match the existing
+    -- 88% work-area fit, including upscaling small videos, before the first show.
+    if mp.get_property('geometry','')=='' then
+        -- Keep this for the window lifetime. Restoring a file-local autofit at
+        -- end-file resizes the still-visible window back to source dimensions.
+        mp.set_property('autofit','88%x88%')
+    end
+    window.claim_initial_fit()
+end)
 local function copy_selection_or_media()
     if info_text.selected() then info_text.copy()
     else mp.commandv('script-message-to','viewer_clipboard','copy') end
@@ -486,6 +511,9 @@ end)
 mp.register_script_message('zoom-center',function(amount)
     if image_mode then image_zoom.by(amount,select(1,geometry()),{hover=false}) end
 end)
+mp.register_script_message('actual-size',function()
+    if image_mode then image_zoom.actual_size() end
+end)
 mp.register_script_message('volume',function(amount)
     if audio_mode then mp.commandv('script-message-to','viewer_audio','wheel',amount);return end
     if image_mode then return end
@@ -531,7 +559,10 @@ mp.register_script_message('file-mode',function(mode)
         or (bytes>=1024 and string.format('%.1f KB',bytes/1024) or tostring(bytes)..' B')
     metadata=image_mode and headers.read(path) or {}
     metadata.format=(path:match('%.([^./\\]+)$') or mp.get_property('file-format','')):upper()
-    metadata.dimensions=string.format('%d x %d',mp.get_property_number('width',0),mp.get_property_number('height',0))
+    local stream=mp.get_property_native('user-data/viewer/image-stream',{})
+    metadata.width=stream.active and stream.width or metadata.width or mp.get_property_number('width',0)
+    metadata.height=stream.active and stream.height or metadata.height or mp.get_property_number('height',0)
+    metadata.dimensions=string.format('%d x %d',metadata.width,metadata.height)
     metadata.size=size;metadata.name=mp.get_property('filename','');metadata.path=path;metadata.localfile=file~=nil
     if file and file.mtime then metadata.date=os.date('%Y年%m月%d日',file.mtime);metadata.time=os.date('%H:%M',file.mtime) end
     mp.add_forced_key_binding('i','viewer-info',toggle_info)
@@ -571,6 +602,13 @@ mp.observe_property('osd-dimensions','native',function(_,d)
     -- actual window/DPI changes and explicit drawer/mode updates still lay out.
     if image_mode and not resized then return end
     update_layout()
+end)
+-- file-loaded may arrive before the first decoded frame creates the VO.
+mp.register_event('video-reconfig',function()
+    if image_mode and not image_zoom.aspect() then
+        image_zoom.start(true,select(1,geometry()))
+        if image_zoom.aspect() then mp.add_timeout(.08,fit_window) end
+    end
 end)
 mp.observe_property('display-hidpi-scale','native',update_layout)
 for _,p in ipairs({'fullscreen','window-maximized'}) do mp.observe_property(p,'native',function()

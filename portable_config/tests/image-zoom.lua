@@ -116,7 +116,7 @@ local function tests()
     print('PASS pointer relocation preserves the submitted frame and new anchor')
 
     s.wheel(-.16);s.step(.025);s.wheel(.16);s.step(.8);near(s.value(),3.52)
-    s.wheel(100);s.step(1);near(s.value(),6)
+    s.wheel(100);s.step(1);near(s.value(),backend=='gpu-next' and 7+math.log(1000/732)/math.log(2) or 6)
     s.wheel(-100);s.step(1);near(s.value(),-4)
     s.wheel(.16);s.step(.02);s.zoom.cancel()
     local stopped=s.value();s.step(1);near(s.value(),stopped)
@@ -187,6 +187,40 @@ local function tests()
     test.step(.16);assert(test.timer.active and test.value()<.32)
     test.step(.120001);near(test.value(),.32);assert(not test.timer.active)
     print('PASS overlapping input continues through the first endpoint and stops 280 ms after the last event')
+
+    if backend=='gpu-next' then for _,case in ipairs({
+        {w=4000,h=1000,aspect=16/9,height=1000,x='left'},
+        {w=1000,h=4000,aspect=9/16,height=1000*16/9,y='top'},
+        {w=1600,h=900,aspect=16/9},
+    }) do
+        local image=setup()
+        image.p['video-out-params']={dw=case.w,dh=case.h,rotate=0}
+        image.zoom.start(true,image.d)
+        local aspect,height,maxw,maxh=image.zoom.window_fit()
+        near(aspect,case.aspect)
+        if case.height then near(height,case.height) else assert(height==nil) end
+        if case.x then near(image.p['glsl-shader-opts']['viewer-image-transform/center_x'],
+            image.p['user-data/viewer/image-view'].w/(2*image.p['user-data/viewer/image-view'].width))
+        elseif case.y then
+            local pose=image.p['user-data/viewer/image-view']
+            near(image.p['glsl-shader-opts']['viewer-image-transform/center_y'],pose.h/(2*pose.height))
+        else
+            near(image.p['glsl-shader-opts']['viewer-image-transform/center_x'],.5)
+            near(image.p['glsl-shader-opts']['viewer-image-transform/center_y'],.5)
+        end
+        assert((maxw==.70 and maxh==.80) or (maxw==nil and maxh==nil))
+    end end
+    print('PASS wide/tall image caps, native-size window targets and left/top initial alignment')
+    if backend=='gpu-next' then
+        local large=setup()
+        large.p['video-out-params']={dw=65536,dh=32768,rotate=0}
+        large.zoom.start(true,large.d)
+        assert(large.zoom.actual_size())
+        local _,_,w,h=large.geometry();near(w,65536);near(h,32768)
+        large.wheel(100);large.step(1)
+        _,_,w,h=large.geometry();assert(w/65536>=128-1e-8)
+        print('PASS 64K source reaches exact 100% and at least 12800%')
+    end
 end
 local ok,err=xpcall(function()
     for _,vo in ipairs({'gpu-next','gpu'}) do backend=vo;print('BACKEND '..vo);tests() end

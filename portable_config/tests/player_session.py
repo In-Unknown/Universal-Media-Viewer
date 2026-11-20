@@ -6,7 +6,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class Player:
-    def __init__(self, out, geometry='1100x800+6000+0', extra_args=None):
+    def __init__(self, out, geometry='1100x800+6000+0', extra_args=None, isolate_input=False):
         self.out = Path(out)
         self.out.mkdir(parents=True, exist_ok=True)
         self.pipe = rf'\\.\pipe\mpv-regression-{os.getpid()}-{time.monotonic_ns()}'
@@ -20,7 +20,8 @@ class Player:
             '--idle=yes', '--pause=yes', '--autocreate-playlist=no', '--focus-on=never',
             '--geometry=' + geometry, '--script-opts=viewer_lifecycle-allow_idle=yes',
             '--input-ipc-server=' + self.pipe, '--log-file=' + str(self.out / 'player.log'),
-        ] + (extra_args or []), startupinfo=self.startup, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        ] + (['--input-vo-keyboard=no', '--input-cursor=no'] if isolate_input else [])
+          + (extra_args or []), startupinfo=self.startup, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     def __enter__(self):
         for _ in range(120):
@@ -68,6 +69,7 @@ class Player:
             except (OSError, AssertionError):
                 pass
             self.connection.close()
+            self.connection = None
         try:
             self.proc.wait(timeout=4)
         except subprocess.TimeoutExpired:

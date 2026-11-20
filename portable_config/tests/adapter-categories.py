@@ -30,7 +30,7 @@ def setup():
     for name in ('avcodec-ics-62.dll','avformat-ics-62.dll','avutil-ics-60.dll'):
         shutil.copy2(WIN/'Icaros-3.3.6/64-bit'/name,libs/name)
     (dest/'media-source-formats.conf').write_text('ncm=audio|ncm|NCM\nvfixture=video|fixture|Test video\nifixture=image|fixture|Test image\n',encoding='utf-8')
-    run(['g++','-std=c++17','-O2','-municode','-static','-DVIEWER_SOURCE_TEST_ADAPTER','-o',dest/'media-source.exe',WIN/'media-source.cpp',WIN/'ncmdump/aes.cpp',WIN/'third-party/cjson/cJSON.cpp','-lws2_32','-lbcrypt'])
+    run(['g++','-std=c++17','-O2','-municode','-static','-DVIEWER_SOURCE_TEST_ADAPTER','-o',dest/'media-source.exe',WIN/'media-source.cpp',WIN/'ncmdump/aes.cpp',WIN/'third-party/cjson/cJSON.cpp','-lws2_32','-lbcrypt','-lz'])
     run(['ffmpeg','-v','error','-y','-f','lavfi','-i','testsrc2=size=320x240:rate=25:duration=3','-f','lavfi','-i','sine=duration=3','-c:v','mpeg4','-c:a','aac',FIX/'02 video.mp4'])
     run(['ffmpeg','-v','error','-y','-i',FIX/'02 video.mp4','-frames:v','1',FIX/'02 image.png'])
     shutil.copy2(FIX/'02 video.mp4',FIX/'01 video.vfixture')

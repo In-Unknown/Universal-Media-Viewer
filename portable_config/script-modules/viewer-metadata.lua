@@ -11,7 +11,41 @@ function M.read(path)
         for i=p,p+n-1 do v=v*256+data:byte(i) end
         return v
     end
-    if data:sub(1,8)=='\137PNG\13\10\26\10' then
+    if data:sub(1,4)=='8BPS' and #data>=26 then
+        result.height=be(15,4);result.width=be(19,4)
+        result.bits=be(13,2)*be(23,2)
+    elseif data:sub(1,2)=='II' or data:sub(1,2)=='MM' then
+        local little=data:sub(1,2)=='II'
+        local function number(s,p,n)
+            if not s or p<1 or p+n-1>#s then return nil end
+            local v=0
+            for i=0,n-1 do v=v*256+s:byte(p+(little and n-1-i or i)) end
+            return v<=9007199254740991 and v or nil
+        end
+        local version=number(data,3,2)
+        local big=version==43
+        if version==42 or big then
+            local offset=number(data,big and 9 or 5,big and 8 or 4)
+            local input=io.open(path,'rb')
+            if input and offset and input:seek('set',offset) then
+                local n=number(input:read(big and 8 or 2),1,big and 8 or 2)
+                if n and n<=4096 then
+                    local stride=big and 20 or 12
+                    local entries=input:read(n*stride)
+                    for i=0,n-1 do
+                        local p=i*stride+1
+                        local tag,kind=number(entries,p,2),number(entries,p+2,2)
+                        local count=number(entries,p+4,big and 8 or 4)
+                        if (tag==256 or tag==257) and count==1 and (kind==3 or kind==4 or (big and kind==16)) then
+                            local value=number(entries,p+(big and 12 or 8),kind==3 and 2 or (kind==16 and 8 or 4))
+                            result[tag==256 and 'width' or 'height']=value
+                        end
+                    end
+                end
+            end
+            if input then input:close() end
+        end
+    elseif data:sub(1,8)=='\137PNG\13\10\26\10' then
         local p=9
         while p+11<=#data do
             local n=be(p,4);local tag=data:sub(p+4,p+7)

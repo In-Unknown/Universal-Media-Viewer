@@ -15,6 +15,25 @@ for the file and up to eight parent directories. UPDATEITEM alone did not refres
 cached small icons in actual Explorer windows. Source edits change the hash.
 No media decoding or wait for decoding occurs inside an icon callback.
 
+Opening a successfully decoded local video now also runs
+`viewer-folder-preview.lua` -> `cover-worker --refresh-video-folders`.
+`folder-preview.h` uses Windows `IThumbnailCache` with `WTS_FORCEEXTRACTION`:
+first the video's thumbnail, then its containing folder, then that folder's
+parent. Merely notifying a parent can leave a previously composed folder cover
+in Windows' cache. Actual cache extraction is isolated in killable subprocesses
+(35 seconds for the video provider, 10 seconds for each folder); the player does
+not wait. One job runs per player, pending requests in the same folder coalesce,
+and the queue is capped at 16. Closing the player cancels pending work.
+
+This is triggered by `file-loaded` and decoded moving-video tracks, not a file
+extension or Explorer browsing. Images, album-art audio and URLs do not trigger
+it. Drive roots and explicit desktop.ini artwork are preserved. Folder selection
+and composition remain Windows' policy; an upper folder can display a generic
+child-folder glyph instead of recursively embedding a movie frame. No directory
+content, default application, global cache database, Explorer process or startup
+registration is changed. `user-data/viewer/folder-preview` reports result counts.
+See `tests/video-folder-preview.py` and the [pixel report](../../task-records/2026-11-21-viewer-regression.md).
+
 The cache is `portable_config/cache/covers-v2` inside this installation. It is maintained near a
 512 MiB limit, with oldest generated entries removed during maintenance. Failed
 extractions are negatively cached for five minutes (source edits retry at once).

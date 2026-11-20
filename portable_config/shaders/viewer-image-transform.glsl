@@ -10,6 +10,9 @@
 //!PARAM span_y
 //!TYPE DYNAMIC float
 1.0
+//!PARAM source_alpha
+//!TYPE int
+0
 
 //!HOOK MAIN
 //!BIND HOOKED
@@ -21,10 +24,7 @@ vec4 hook() {
     // image texture is sampled with one coherent floating-point transform.
     vec2 uv = (HOOKED_pos - vec2(center_x, center_y)) / vec2(span_x, span_y) + 0.5;
     vec2 pixel = fwidth(uv);
-    vec2 edge = clamp(min(uv, 1.0-uv) / pixel + 0.5, 0.0, 1.0);
-    float coverage = edge.x * edge.y;
-    vec4 background = vec4(vec3(32.0 / 255.0), 1.0);
-    if (coverage == 0.0) return background;
+    if (any(lessThan(min(uv, 1.0-uv), -0.5 * pixel))) return vec4(0.0);
     // Integrate the source footprint during minification. A fixed sample grid
     // changes continuously with scale; switching integer-sized kernels would
     // introduce new shimmer. At 1:1 and above this reduces to bilinear sampling.
@@ -36,5 +36,27 @@ vec4 hook() {
             color += HOOKED_tex(clamp(uv+offset, 0.5*HOOKED_pt, 1.0-0.5*HOOKED_pt));
         }
     }
-    return mix(background, color / 16.0, coverage);
+    color /= 16.0;
+    // Alpha-bearing sources already have a native premultiplied MAIN path.
+    if (source_alpha != 0) {
+        vec2 edge = clamp(min(uv, 1.0-uv) / pixel + 0.5, 0.0, 1.0);
+        color *= edge.x * edge.y;
+    }
+    return color;
+}
+
+//!HOOK PREOUTPUT
+//!WHEN source_alpha 0 =
+//!BIND HOOKED
+//!COMPONENTS 4
+//!DESC Viewer image coverage over native canvas
+vec4 hook() {
+    // Still in the camera's unrotated viewport, but now in target RGB.
+    vec2 uv = (HOOKED_pos - vec2(center_x, center_y)) / vec2(span_x, span_y) + 0.5;
+    vec2 edge = clamp(min(uv, 1.0-uv) / fwidth(uv) + 0.5, 0.0, 1.0);
+    float coverage = edge.x * edge.y;
+    vec4 c = HOOKED_tex(HOOKED_pos);
+    // An opaque source retains its "no alpha" metadata with COMPONENTS 4;
+    // provide premultiplied RGB for the native background blend ourselves.
+    return vec4(c.rgb * coverage, coverage);
 }

@@ -48,6 +48,7 @@ mp.register_script_message('resolve',function(script,id,path)
 end)
 mp.add_hook('on_load',9,function(hook)
     generation=generation+1;local token=generation
+    if mp.get_property_native('user-data/viewer/image-stream',{}).active then return end
     local path=source.path(mp.get_property('path',''))
     if not source.adapted(path) then return end
     discover(source,path)

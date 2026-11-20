@@ -35,7 +35,8 @@ return function(show_toast)
                 end
                 if job.encoded then cleanup(job);pending=nil end
             end)
-        mp.command_native_async({'no-osd','screenshot-to-file',job.writing,'video'},function(ok,_,err)
+        local mode=mp.get_property_native('user-data/viewer/image-stream',{}).active and 'window' or 'video'
+        mp.command_native_async({'no-osd','screenshot-to-file',job.writing,mode},function(ok,_,err)
             job.encoded=true
             if job.closed then cleanup(job);pending=nil;return end
             if ok then ok,err=os.rename(job.writing,job.temp) end

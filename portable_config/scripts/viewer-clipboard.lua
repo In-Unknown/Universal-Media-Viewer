@@ -1,6 +1,7 @@
 local utils=require 'mp.utils'
 local native=assert(loadfile(mp.find_config_file('script-modules/viewer-native.lua')))()
 local clipboard=assert(loadfile(mp.find_config_file('script-modules/viewer-clipboard-native.lua')))()
+local capture=assert(loadfile(mp.find_config_file('script-modules/viewer-image-capture.lua')))()
 local busy=false
 local function toast(text) mp.commandv('script-message-to','viewer_feedback','toast',text) end
 local function path()
@@ -18,7 +19,8 @@ end
 local function copy_image()
     if busy then return end;busy=true
     local p=path()
-    mp.command_native_async({'screenshot-raw','video'},function(ok,frame)
+    local viewport=mp.get_property_native('user-data/viewer/image-stream',{}).active
+    capture(function(ok,frame)
         busy=false
         if not ok or type(frame)~='table' then toast('复制图片失败');return end
         local png
@@ -29,7 +31,7 @@ local function copy_image()
             f:close()
         end end
         local success,err=clipboard.image(native.handle(),frame,png)
-        toast(success and '已复制图片' or err)
+        toast(success and (viewport and '已复制当前可见区域；完整原图请复制图片文件' or '已复制图片') or err)
         mp.set_property_native('user-data/viewer/clipboard-result',{ok=success,kind='image',w=frame.w,h=frame.h})
     end)
 end

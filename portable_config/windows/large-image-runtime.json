@@ -1,0 +1,111 @@
+{
+  "source": "https://packages.msys2.org/base/mingw-w64-openexr",
+  "build": "build-large-image.ps1; MSYS2 mingw64 OpenEXR, libtiff, lcms2",
+  "files": [
+    {
+      "name": "viewer-image-worker-v4.exe",
+      "bytes": 637248,
+      "sha256": "4d3ef8586085737d9e43a6c3bde150c71ba46fa630b058f6ae6e5ecca3234f3b"
+    },
+    {
+      "name": "libdeflate.dll",
+      "bytes": 99228,
+      "sha256": "3f3fc3a73bc3623dc93b37bb321c484d3731d93006fd01c0495d15711826eb44"
+    },
+    {
+      "name": "libgcc_s_seh-1.dll",
+      "bytes": 151732,
+      "sha256": "278f1101f2371c58b6b412a3206718e22343940a5164aceb4fb75f2bf3b38ed4"
+    },
+    {
+      "name": "libIex-3_4.dll",
+      "bytes": 369512,
+      "sha256": "c28fd99e4fd1d1ef42aed26a18e24737531af3b348dcce0c741e2389fce8f142"
+    },
+    {
+      "name": "libIlmThread-3_4.dll",
+      "bytes": 40863,
+      "sha256": "8fe6531408445922eb6fe74c053d28f3892e567a91df7bb13e1c3c986da308fa"
+    },
+    {
+      "name": "libImath-3_2.dll",
+      "bytes": 338079,
+      "sha256": "3d2f47da85ee89477731c72bddb449295c794c36a4a830ba44f3d71bca66fc9f"
+    },
+    {
+      "name": "libjbig-0.dll",
+      "bytes": 62083,
+      "sha256": "275a827ba6839d47cfdbe059db1b1b403a92ff26e2b76a29362915487868bef2"
+    },
+    {
+      "name": "libjpeg-8.dll",
+      "bytes": 930592,
+      "sha256": "3d3a35baa905c540ea3ce59b57e1b2632eabf145c9921c8382334e7425431924"
+    },
+    {
+      "name": "liblcms2-2.dll",
+      "bytes": 456345,
+      "sha256": "dc241cbdf2d295846ec564c1eb3c01639d43c0d72415a8758e65d71df31cc0ba"
+    },
+    {
+      "name": "libLerc.dll",
+      "bytes": 804777,
+      "sha256": "c129a59106023b93405d022d8b08e898b89b92c39b44796cf3cbc284f903b840"
+    },
+    {
+      "name": "liblzma-5.dll",
+      "bytes": 191836,
+      "sha256": "dc9edb9bd83b0371fe68d96cb3e70cd17b7a5aba958326a18f8210cb812432e9"
+    },
+    {
+      "name": "libOpenEXR-3_4.dll",
+      "bytes": 1167088,
+      "sha256": "3a03d19a2fd6161e72e918369e8e888e7471170ff9f3bdfacdcede80e4738565"
+    },
+    {
+      "name": "libOpenEXRCore-3_4.dll",
+      "bytes": 459041,
+      "sha256": "26f1488f61dc7be7f52c0a91e0d1ead336d6a1e531d86333b3c24f56d41d7f56"
+    },
+    {
+      "name": "libopenjph-0.27.dll",
+      "bytes": 604221,
+      "sha256": "2ddd5016794122d360970deca070c540560af2fda942ff38b55c84852d311967"
+    },
+    {
+      "name": "libsharpyuv-0.dll",
+      "bytes": 53757,
+      "sha256": "ab0c9f61dc69b6bcdff1011e215f8d5fd6e5096aba9be3386ab87f217fbbeffe"
+    },
+    {
+      "name": "libstdc++-6.dll",
+      "bytes": 2667040,
+      "sha256": "3529d11c422b2aaf0bbad7221bf62ba7b5a39f854e89a015bb58b6b55a677da1"
+    },
+    {
+      "name": "libtiff-6.dll",
+      "bytes": 611762,
+      "sha256": "3a72d25c439ed511a6dc9e20cac5ac49eaa5e040b22b5272006d825cb206baca"
+    },
+    {
+      "name": "libwebp-7.dll",
+      "bytes": 749724,
+      "sha256": "c6c21a10f8cfe13270832e64640b82709e1d87b956b5f15af435a6c25acd6bbf"
+    },
+    {
+      "name": "libwinpthread-1.dll",
+      "bytes": 64930,
+      "sha256": "f7d57886d46b8065f8a7951c5ec8fe52d97a0f55b165c3d0c733854119b5803f"
+    },
+    {
+      "name": "libzstd.dll",
+      "bytes": 1218273,
+      "sha256": "b95c223a9548a9ecf51377c962e0bc8f0c51eb0c6f67a296dbc885996f0dd40d"
+    },
+    {
+      "name": "zlib1.dll",
+      "bytes": 128488,
+      "sha256": "93e9243a44c29200eeacaf9658efe2558581770e4b11ca4b500e18e424a6e3b5"
+    }
+  ]
+}

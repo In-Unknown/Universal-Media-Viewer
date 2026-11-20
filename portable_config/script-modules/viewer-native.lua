@@ -15,6 +15,8 @@ int __stdcall GetClientRect(VIEW_HWND, VIEW_RECT *);
 int __stdcall ClientToScreen(VIEW_HWND, VIEW_POINT *);
 int __stdcall IsZoomed(VIEW_HWND);
 void * __stdcall MonitorFromWindow(VIEW_HWND, unsigned long);
+void * __stdcall MonitorFromPoint(VIEW_POINT, unsigned long);
+unsigned int __stdcall GetDpiForSystem(void);
 int __stdcall GetMonitorInfoW(void *, VIEW_MONITOR *);
 int __stdcall SetWindowPos(VIEW_HWND, VIEW_HWND, int, int, int, int, unsigned int);
 void * __stdcall LoadCursorW(void *, const wchar_t *);
@@ -83,15 +85,44 @@ function M.cursor(kind)
     -- Let mpv's window thread update its own cursor via DefWindowProc.
     u.PostMessageW(w,0x20,ffi.cast('uintptr_t',w),0x02000001)
 end
-function M.fit(aspect,chrome)
+function M.prepare_image_window(width,height)
+    if mp.get_property_native('user-data/viewer/window-fitted',false) then return end
+    if mp.get_property_native('fullscreen') or mp.get_property_native('window-maximized') then return end
+    local point=ffi.new('VIEW_POINT');u.GetCursorPos(point)
+    local mon=ffi.new('VIEW_MONITOR');mon.cbSize=ffi.sizeof(mon)
+    if u.GetMonitorInfoW(u.MonitorFromPoint(point,2),mon)==0 then return end
+    local w=hwnd();local dpi=w and u.GetDpiForWindow(w) or u.GetDpiForSystem()
+    local chrome=math.floor(84*tonumber(dpi)/96+.5)
+    local aspect=width/height;local cropped=aspect>16/9 or aspect<9/16
+    aspect=math.max(9/16,math.min(16/9,aspect))
+    local preferred=cropped and (width/height>16/9 and height or width/aspect) or math.huge
+    local area=cropped and mon.rcMonitor or mon.rcWork
+    local maxw=(area.right-area.left)*(cropped and .70 or .88)
+    local maxh=(area.bottom-area.top)*(cropped and .80 or .88)-chrome
+    local ih=math.min(preferred,maxh,maxw/aspect)
+    local ww,hh=math.floor(ih*aspect+.5),math.floor(ih+.5)+chrome
+    -- Set the creation size before VO exists, never size from the square packet.
+    mp.set_property('geometry',string.format('%dx%d',ww,hh))
+    mp.set_property_native('user-data/viewer/window-fitted',true)
+end
+function M.fit(aspect,chrome,preferred_height,max_width_ratio,max_height_ratio)
     local w=hwnd()
     if not w or not aspect or aspect<=0 then return false end
     local mon=ffi.new('VIEW_MONITOR');mon.cbSize=ffi.sizeof(mon)
     if u.GetMonitorInfoW(u.MonitorFromWindow(w,2),mon)==0 then return false end
     local work=mon.rcWork
-    local maxw=math.floor((work.right-work.left)*.88)
-    local maxh=math.floor((work.bottom-work.top)*.88)
-    local ih=math.min(maxh-chrome,maxw/aspect)
+    local monitor=mon
+    local frame_w=ffi.new('VIEW_RECT')
+    local client=ffi.new('VIEW_RECT')
+    u.GetWindowRect(w,frame_w);u.GetClientRect(w,client)
+    local extra_w=(frame_w.right-frame_w.left)-(client.right-client.left)
+    local extra_h=(frame_w.bottom-frame_w.top)-(client.bottom-client.top)
+    local monitor_w=monitor.rcMonitor.right-monitor.rcMonitor.left
+    local monitor_h=monitor.rcMonitor.bottom-monitor.rcMonitor.top
+    local work_w=work.right-work.left;local work_h=work.bottom-work.top
+    local maxw=math.floor((max_width_ratio and monitor_w or work_w)*(max_width_ratio or .88))-extra_w
+    local maxh=math.floor((max_height_ratio and monitor_h or work_h)*(max_height_ratio or .88))-extra_h-chrome
+    local ih=math.min(preferred_height or math.huge,maxh,maxw/aspect)
     local width=math.floor(ih*aspect+.5)
     local height=math.floor(ih+.5)+chrome
     local wr,cr=ffi.new('VIEW_RECT'),ffi.new('VIEW_RECT')

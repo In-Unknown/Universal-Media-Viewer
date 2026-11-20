@@ -1,7 +1,7 @@
 $ErrorActionPreference='Stop'
 Push-Location $PSScriptRoot
 try {
-    & g++ -std=c++17 -O2 -municode -static -Wall -Wextra -Wno-unused-parameter -o media-source-next.exe media-source.cpp ncmdump/aes.cpp third-party/cjson/cJSON.cpp -lws2_32 -lbcrypt
+    & g++ -std=c++17 -O2 -municode -static -Wall -Wextra -Wno-unused-parameter -o media-source-next.exe media-source.cpp ncmdump/aes.cpp third-party/cjson/cJSON.cpp -lws2_32 -lbcrypt -lz
     if($LASTEXITCODE -ne 0){throw 'Media source compilation failed'}
     # Windows permits renaming a running image but not overwriting it. Existing
     # players keep their image mapped; new players open the new executable.

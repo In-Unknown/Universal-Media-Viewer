@@ -527,6 +527,7 @@ end
 local osc_styles
 local playback_icons=assert(loadfile(mp.find_config_file('script-modules/viewer-playback-icons.lua')))()
 local decode_health=assert(loadfile(mp.find_config_file('script-modules/viewer-health-colors.lua')))()
+local cache_ranges=assert(loadfile(mp.find_config_file('script-modules/viewer-cache-ranges.lua')))()
 local viewer_control_layout=assert(loadfile(mp.find_config_file('script-modules/viewer-control-layout.lua')))()
 local seekbar_height_style
 local hover_effects = { size = false, color = false, glow = false, box = false }
@@ -1543,11 +1544,8 @@ local function draw_health_availability(element,ass,animation)
     -- Keep the complete duration discoverable even outside the demuxer cache.
     begin_draw_layer(element,ass,user_opts.seekbarbg_color,animation,208)
     ass:rect_cw(x(0),y1,x(1),y2)
-    local cache=state.demuxer_cache_state or {}
-    local ranges=cache['seekable-ranges'] or {}
-    if #ranges==0 and (cache['cache-duration'] or 0)>0 and cache['cache-end'] then
-        ranges={{start=cache['reader-pts'] or cache['cache-end']-cache['cache-duration'],['end']=cache['cache-end']}}
-    end
+    local ranges=cache_ranges.build(state.demuxer_cache_state,state.duration,
+        mp.get_property_number('playback-time'),mp.get_property_native('seeking',false))
     for _,range in ipairs(ranges) do
         if (state.duration or 0)>0 then
             for _,known in ipairs(decode_health.data.coverage or {}) do
@@ -3113,10 +3111,10 @@ local function format_time(seconds)
 end
 
 local function build_cache_seek_ranges()
-    if not user_opts.seekrange or not cache_enabled() then return nil end
-    if not state.duration then return nil end
+    if not user_opts.seekrange then return nil end
     local nranges = {}
-    for _, range in ipairs(state.demuxer_cache_state["seekable-ranges"]) do
+    for _, range in ipairs(cache_ranges.build(state.demuxer_cache_state,state.duration,
+        mp.get_property_number('playback-time'),mp.get_property_native('seeking',false))) do
         nranges[#nranges + 1] = {
             ["start"] = 100 * range["start"] / state.duration,
             ["end"]   = 100 * range["end"]   / state.duration,
@@ -3411,7 +3409,7 @@ local function osc_init()
     -- zoom in/out helper
     local function zoom_step(delta)
         local z = mp.get_property_number("video-zoom", 0)
-        mp.commandv("osd-msg", "set", "video-zoom", math.max(user_opts.zoom_out_min, math.min(user_opts.zoom_in_max, z + delta)))
+        mp.commandv("no-osd", "set", "video-zoom", math.max(user_opts.zoom_out_min, math.min(user_opts.zoom_in_max, z + delta)))
     end
 
     -- zoom out icon
@@ -3419,7 +3417,7 @@ local function osc_init()
     ne.content = icons.zoom_out
     ne.tooltipF = locale.zoom_out
     ne.eventresponder["mbtn_left_up"] = function () zoom_step(-0.05) end
-    ne.eventresponder["mbtn_right_up"] = function () mp.commandv("osd-msg", "set", "video-zoom", 0) end
+    ne.eventresponder["mbtn_right_up"] = function () mp.commandv("no-osd", "set", "video-zoom", 0) end
     ne.eventresponder["wheel_up_press"] = function () zoom_step(0.05) end
     ne.eventresponder["wheel_down_press"] = function () zoom_step(-0.05) end
 
@@ -3433,13 +3431,13 @@ local function osc_init()
     ne.eventresponder["mouse_move"] = function (element)
         local pos = get_slider_value(element)
         if element.state.lastseek == nil or element.state.lastseek ~= pos then
-                mp.commandv("osd-msg", "set", "video-zoom", pos)
+                mp.commandv("no-osd", "set", "video-zoom", pos)
                 element.state.lastseek = pos
         end
     end
-    ne.eventresponder["mbtn_left_down"] = function (element) mp.commandv("osd-msg", "set", "video-zoom", get_slider_value(element)) end
+    ne.eventresponder["mbtn_left_down"] = function (element) mp.commandv("no-osd", "set", "video-zoom", get_slider_value(element)) end
     ne.eventresponder["reset"] = function (element) element.state.lastseek = nil end
-    ne.eventresponder["mbtn_right_up"] = function () mp.commandv("osd-msg", "set", "video-zoom", 0) end
+    ne.eventresponder["mbtn_right_up"] = function () mp.commandv("no-osd", "set", "video-zoom", 0) end
     ne.eventresponder["wheel_up_press"] = function () zoom_step(0.05) end
     ne.eventresponder["wheel_down_press"]= function () zoom_step(-0.05) end
 
@@ -3448,7 +3446,7 @@ local function osc_init()
     ne.content = icons.zoom_in
     ne.tooltipF = locale.zoom_in
     ne.eventresponder["mbtn_left_up"] = function () zoom_step(0.05) end
-    ne.eventresponder["mbtn_right_up"] = function () mp.commandv("osd-msg", "set", "video-zoom", 0) end
+    ne.eventresponder["mbtn_right_up"] = function () mp.commandv("no-osd", "set", "video-zoom", 0) end
     ne.eventresponder["wheel_up_press"] = function () zoom_step(0.05) end
     ne.eventresponder["wheel_down_press"]= function () zoom_step(-0.05) end
 

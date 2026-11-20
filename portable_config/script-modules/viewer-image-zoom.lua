@@ -13,11 +13,13 @@ function M.cancel()
     stop_timer();view=nil;native.cancel()
 end
 function M.reset() M.cancel();camera.reset();return camera.active end
+function M.actual_size() M.cancel();return camera.actual_size() end
 function M.start(image,d)
     M.cancel();camera.stop()
     if image then camera.start(d) end
 end
 function M.aspect() return camera.aspect() end
+function M.window_fit() return camera.window_fit() end
 function M.layout(d)
     local old=camera.bounds()
     if old then
@@ -90,7 +92,8 @@ function M.by(amount,d,mouse)
         view.point_x=(cx-mx)/(view.width*scale);view.point_y=(cy-my)/(view.height*scale)
         view.mouse_x,view.mouse_y=mx,my
     end
-    local target=clamp(view.target+amount,-4,6)
+    local minimum,maximum=camera.zoom_limits()
+    local target=clamp(view.target+amount,minimum,maximum)
     local delta=target-view.target
     if delta==0 then return end
     view.target=target;view.steps[#view.steps+1]={time=mp.get_time(),delta=delta}
@@ -106,8 +109,8 @@ end
 mp.observe_property('video-out-params','native',function(_,p)
     if camera.rotation_changed(p) then M.cancel() end
 end)
-local function cleanup() M.cancel();camera.stop() end
+local function cleanup(event) M.cancel();camera.stop(camera.is_stream() or (event and event.reason=='quit')) end
 mp.register_event('start-file',cleanup)
 mp.register_event('end-file',cleanup)
-mp.register_event('shutdown',cleanup)
+mp.register_event('shutdown',function() M.cancel();camera.stop(true) end)
 return M

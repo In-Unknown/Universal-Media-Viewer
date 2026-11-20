@@ -32,9 +32,10 @@ void viewer_taskbar_name_remove(void *);
 int __stdcall WideCharToMultiByte(unsigned int,unsigned long,const wchar_t *,int,char *,int,const char *,int *);
 ]]
 local u,g,k=ffi.load('user32'),ffi.load('gdi32'),ffi.load('kernel32')
-local shell_group=ffi.load(mp.find_config_file('windows/viewer-taskbar-group-v2.dll'))
+local shell_group=ffi.load(mp.find_config_file('windows/viewer-taskbar-group-v3.dll'))
 local window,original,owned=nil,nil,{}
 local generation,request,retry,opening=0,nil,nil,nil
+local capture_image=assert(loadfile(mp.find_config_file('script-modules/viewer-image-capture.lua')))()
 local category='video'
 local kind_ids={video=1,audio=2,image=3}
 local app_ids={video='mpv.Viewer.Video',audio='mpv.Viewer.Audio',image='mpv.Viewer.Image'}
@@ -122,11 +123,11 @@ local function utf8(value)
 end
 local function update_name()
     local w=hwnd();local file=mp.get_property('filename','')
-    if not w or file=='' or group_kind~=category then return end
+    if not w or file=='' or not group_kind then return end
     local full,label=ffi.new('wchar_t[32768]'),ffi.new('wchar_t[4096]')
     local width=ffi.new('int[1]')
     local app_id=ffi.new('wchar_t[128]')
-    local count=shell_group.viewer_taskbar_name(w,kind_ids[category],wide(file),full,32768,label,4096,width,app_id,128)
+    local count=shell_group.viewer_taskbar_name(w,kind_ids[group_kind],wide(file),full,32768,label,4096,width,app_id,128)
     if count<0 then mp.msg.warn('Taskbar group name failed: '..tonumber(count));return end
     actual_app_id=utf8(app_id)
     local state={filename=file,full=utf8(full),label=utf8(label),count=count,width=tonumber(width[0]),kind=category,app_id=actual_app_id}
@@ -139,7 +140,7 @@ local function update_name()
 end
 local function identity()
     local w=hwnd();if not w then return false end
-    if group_kind==category and group_window==w then return true end
+    if group_kind and group_window==w then return true end
     local path=mp.find_config_file('icons/groups/'..category..'.ico')
     if not path then return false end
     path=path:gsub('/','\\')
@@ -204,7 +205,7 @@ local function cancel()
     if retry then retry:kill();retry=nil end
     if request then mp.abort_async_command(request);request=nil end
 end
-local function audio_cover(token)
+local function source_cover(token)
     local worker=mp.find_config_file('windows/cover-worker.exe')
     if not worker then return end
     local path=mp.get_property('path','')
@@ -216,8 +217,13 @@ local function audio_cover(token)
 end
 local function capture(token,attempt)
     if token~=generation then return end
+    -- A tiled image's loading canvas is not a thumbnail. Use the source
+    -- overview, independent of decode time, zoom, margins and viewport crop.
+    if category=='image' and mp.get_property_native('user-data/viewer/image-stream',{}).active then
+        source_cover(token);return
+    end
     local path=mp.get_property('path','')
-    request=mp.command_native_async({'screenshot-raw','video'},function(ok,frame)
+    request=capture_image(function(ok,frame)
         if token~=generation then return end
         request=nil
         local valid=ok and type(frame)=='table' and frame.format=='bgr0' and type(frame.data)=='string'
@@ -249,18 +255,14 @@ local function capture(token,attempt)
     end)
 end
 mp.register_event('start-file',function()
-    cancel();category=path_category()
-    if not fallback() then
-        local attempts=0
-        opening=mp.add_periodic_timer(.05,function()
-            attempts=attempts+1
-            if fallback() or attempts>=100 then opening:kill();opening=nil end
-        end)
-    end
+    -- Wait for decoded tracks before choosing the initial group.
+    cancel()
 end)
 mp.register_event('file-loaded',function()
-    cancel();category=media.mode();fallback();local token=generation
-    if category=='audio' then audio_cover(token)
+    cancel();category=media.mode()
+    if #owned==0 then fallback() end
+    update_name();local token=generation
+    if category=='audio' then source_cover(token)
     else retry=mp.add_timeout(.25,function() retry=nil;capture(token,1) end) end
 end)
 local last_scale
@@ -269,7 +271,7 @@ mp.observe_property('display-hidpi-scale','number',function(_,scale)
     last_scale=scale
     if changed and mp.get_property_native('vo-configured',false) then
         cancel();fallback();local token=generation
-        if category=='audio' then audio_cover(token)
+        if category=='audio' then source_cover(token)
         else retry=mp.add_timeout(.25,function() retry=nil;capture(token,1) end) end
     end
 end)

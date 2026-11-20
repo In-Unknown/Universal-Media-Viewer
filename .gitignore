@@ -24,6 +24,12 @@ portable_config/tests/cadence/
 /portable_config/windows/*.ilk
 /portable_config/windows/media-source-next.exe
 /portable_config/windows/media-source-retired-*.exe
+/portable_config/windows/viewer-image-worker-next.exe
+/portable_config/windows/viewer-image-worker-retired-*.exe
+# Obsolete large-image helpers can remain mapped in pre-update player windows.
+/portable_config/windows/viewer-image-worker-v2.exe
+/portable_config/windows/viewer-image-worker-v3.exe
+/portable_config/windows/viewer-large-image.exe
 
 # Downloaded automatically by ensure-media-tools.ps1; never commit binaries.
 /portable_config/windows/ffmpeg/
@@ -40,6 +46,10 @@ portable_config/tests/cadence/
 /task-records/**/*.mp4
 /task-records/**/*.mkv
 /task-records/**/*.ncm
+/task-records/**/*.tif
+/task-records/**/*.tiff
+/task-records/**/*.ppm
+/task-records/**/*.rgba
 /task-records/**/lua-checks.txt
 
 # Original user attachments are requirements, not generated test output.

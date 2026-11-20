@@ -168,6 +168,7 @@ public:
 };
 // New wrappers implement MediaSource and are selected here. Transport and all
 // consuming features remain independent of the source's envelope format.
+#include "image-composite-source.h"
 // Factories are format-specific; transport and clients remain media-neutral.
 #ifdef VIEWER_SOURCE_TEST_ADAPTER
 class FixtureSource final:public MediaSource {
@@ -188,6 +189,8 @@ static std::shared_ptr<MediaSource> openSource(const std::wstring& path){
     using Factory=std::shared_ptr<MediaSource>(*)(const std::wstring&);
     static const std::map<std::string,Factory> factories={
         {"ncm",[](const std::wstring& p)->std::shared_ptr<MediaSource>{return std::make_shared<NcmSource>(p);}},
+        {"tiff",[](const std::wstring& p)->std::shared_ptr<MediaSource>{return std::make_shared<TiffCompositeSource>(p);}},
+        {"photoshop",[](const std::wstring& p)->std::shared_ptr<MediaSource>{return std::make_shared<PhotoshopCompositeSource>(p);}},
 #ifdef VIEWER_SOURCE_TEST_ADAPTER
         {"fixture",[](const std::wstring& p)->std::shared_ptr<MediaSource>{return std::make_shared<FixtureSource>(p);}},
 #endif
