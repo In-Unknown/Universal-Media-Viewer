@@ -6,7 +6,7 @@ import json, shutil, subprocess, time, runpy
 from pathlib import Path
 from player_session import Player, ROOT
 
-OUT=ROOT/'task-records/2026-11-18-adapter-playlist/categories'
+OUT=ROOT/'portable_config/cache/runtime/adapter-categories'
 CONFIG=OUT/'config'
 FIX=OUT/'fixtures'
 WIN=ROOT/'portable_config/windows'
@@ -20,7 +20,7 @@ def setup():
         shutil.copytree(ROOT/'portable_config'/name,CONFIG/name,dirs_exist_ok=True)
     for name in ('mpv.conf','input.conf'):shutil.copy2(ROOT/'portable_config'/name,CONFIG/name)
     dest=CONFIG/'windows';dest.mkdir(exist_ok=True)
-    for name in ('viewer-window-style-v5.dll','viewer-taskbar-group-v2.dll','cover-worker.exe','decode-scan-v3.exe','media-formats.json','media-tools.json','ensure-media-tools.ps1'):
+    for name in ('viewer-window-style-v5.dll','viewer-taskbar-group-v3.dll','cover-worker.exe','decode-scan-v3.exe','media-formats.json','media-tools.json','ensure-media-tools.ps1'):
         shutil.copy2(WIN/name,dest/name)
     local_tools=dest/'ffmpeg/bin';local_tools.mkdir(parents=True,exist_ok=True)
     for name in ('ffmpeg.exe','ffprobe.exe'):
@@ -30,11 +30,13 @@ def setup():
     for name in ('avcodec-ics-62.dll','avformat-ics-62.dll','avutil-ics-60.dll'):
         shutil.copy2(WIN/'Icaros-3.3.6/64-bit'/name,libs/name)
     (dest/'media-source-formats.conf').write_text('ncm=audio|ncm|NCM\nvfixture=video|fixture|Test video\nifixture=image|fixture|Test image\n',encoding='utf-8')
+    (dest/'media-signatures.conf').write_text((WIN/'media-signatures.conf').read_text(encoding='utf-8')+
+        '\nvfixture|video|Test video|0:5646495854555245\nifixture|image|Test image|0:4946495854555245\n',encoding='utf-8')
     run(['g++','-std=c++17','-O2','-municode','-static','-DVIEWER_SOURCE_TEST_ADAPTER','-o',dest/'media-source.exe',WIN/'media-source.cpp',WIN/'ncmdump/aes.cpp',WIN/'third-party/cjson/cJSON.cpp','-lws2_32','-lbcrypt','-lz'])
     run(['ffmpeg','-v','error','-y','-f','lavfi','-i','testsrc2=size=320x240:rate=25:duration=3','-f','lavfi','-i','sine=duration=3','-c:v','mpeg4','-c:a','aac',FIX/'02 video.mp4'])
     run(['ffmpeg','-v','error','-y','-i',FIX/'02 video.mp4','-frames:v','1',FIX/'02 image.png'])
-    shutil.copy2(FIX/'02 video.mp4',FIX/'01 video.vfixture')
-    shutil.copy2(FIX/'02 image.png',FIX/'01 image.ifixture')
+    (FIX/'01 video.vfixture').write_bytes(b'VFIXTURE'+(FIX/'02 video.mp4').read_bytes())
+    (FIX/'01 image.ifixture').write_bytes(b'IFIXTURE'+(FIX/'02 image.png').read_bytes())
     pack=runpy.run_path(str(ROOT/'portable_config/tests/media-source.py'))['pack']
     payload=run(['ffmpeg','-v','error','-f','lavfi','-i','sine=duration=2','-f','mp3','pipe:1'])
     pack(FIX/'01 audio.ncm',payload,{'musicName':'Category fixture','artist':[['Fixture',0]]})

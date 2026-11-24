@@ -43,7 +43,7 @@ local function start(callback)
 end
 mp.register_script_message('resolve',function(script,id,path)
     start(function(err)
-        mp.commandv('script-message-to',script,'media-source-result',id,not err and source.input(path) or '',err or '')
+        mp.commandv('script-message-to',script,'media-source-result',id,not err and source.byte_input(path) or '',err or '')
     end)
 end)
 mp.add_hook('on_load',9,function(hook)

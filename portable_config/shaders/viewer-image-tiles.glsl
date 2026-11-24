@@ -39,7 +39,7 @@
 
 //!TEXTURE PAGES
 //!SIZE 1024 @TABLE_HEIGHT@
-//!FORMAT rgba32f
+//!FORMAT r32f
 //!STORAGE
 @PAGE_ZERO@
 
@@ -96,6 +96,8 @@ void hook(){
 //!BIND SLOTS
 //!WIDTH OUTPUT.w
 //!HEIGHT OUTPUT.h
+//!SAVE VIEWER_TILED
+//!COMPONENTS 4
 //!DESC Sample resident image pyramid
 vec3 encodeRGB(vec3 c){vec3 a=abs(c);return sign(c)*mix(1.055*pow(a,vec3(1.0/2.4))-.055,a*12.92,lessThanEqual(a,vec3(.0031308)));}
 vec4 linearRGB(vec4 c){vec3 v=c.rgb/max(c.a,1e-20);vec3 a=abs(v);return vec4(sign(v)*mix(pow((a+.055)/1.055,vec3(2.4)),a/12.92,lessThanEqual(a,vec3(.04045)))*c.a,c.a);}
@@ -118,13 +120,46 @@ vec4 texelAt(ivec2 p,int wanted){
     }
     return vec4(0);
 }
-vec4 sampleLevel(vec2 pixel,int level){
-    pixel=pixel/exp2(float(level))-.5;
-    ivec2 lo=ivec2(floor(pixel));vec2 f=fract(pixel);
-    return mix(mix(linearRGB(texelAt(lo,level)),linearRGB(texelAt(lo+ivec2(1,0),level)),f.x),
-               mix(linearRGB(texelAt(lo+ivec2(0,1),level)),linearRGB(texelAt(lo+ivec2(1,1),level)),f.x),f.y);
+// Choose one resident resolution for the complete bilinear footprint. The old
+// per-texel fallback interpolated coarse texels using fine-level fractions,
+// producing huge nearest-neighbor blocks when zooming across a missing mip.
+int residentSlot(ivec2 p,int level){
+    ivec2 dim=ivec2(@SOURCE_WIDTH@,@SOURCE_HEIGHT@);int first=0;
+    for(int i=0;i<level;++i){ivec2 count=(dim+255)/256;first+=count.x*count.y;dim=(dim+1)/2;}
+    p=clamp(p,ivec2(0),dim-1);ivec2 tile=p/256;
+    int index=first+tile.y*((dim.x+255)/256)+tile.x;
+    int slot=int(imageLoad(PAGES,ivec2(index%1024,index/1024)).r+.5)-1;
+    if(slot<0||slot>=@SLOT_COUNT@)return -1;
+    vec4 key=imageLoad(SLOTS,ivec2(slot,0));
+    return key.a>.5&&all(equal(ivec3(key.rgb+.5),ivec3(level,tile)))?slot:-1;
+}
+bool sampleResident(vec2 pixel,int level,out vec4 color){
+    ivec2 dim=ivec2(ceil(vec2(@SOURCE_WIDTH@,@SOURCE_HEIGHT@)/exp2(float(level))));
+    vec2 local=pixel/exp2(float(level))-.5;ivec2 lo=ivec2(floor(local));vec2 f=fract(local);
+    ivec2 a=clamp(lo,ivec2(0),dim-1),b=clamp(lo+ivec2(1,0),ivec2(0),dim-1);
+    ivec2 c=clamp(lo+ivec2(0,1),ivec2(0),dim-1),d=clamp(lo+ivec2(1),ivec2(0),dim-1);
+    int sa=residentSlot(a,level),sb=residentSlot(b,level),sc=residentSlot(c,level),sd=residentSlot(d,level);
+    if(min(min(sa,sb),min(sc,sd))<0)return false;
+    color=mix(mix(linearRGB(imageLoad(PIXELS,ivec2(sa%@CACHE_COLUMNS@,sa/@CACHE_COLUMNS@)*256+a%256)),
+                  linearRGB(imageLoad(PIXELS,ivec2(sb%@CACHE_COLUMNS@,sb/@CACHE_COLUMNS@)*256+b%256)),f.x),
+              mix(linearRGB(imageLoad(PIXELS,ivec2(sc%@CACHE_COLUMNS@,sc/@CACHE_COLUMNS@)*256+c%256)),
+                  linearRGB(imageLoad(PIXELS,ivec2(sd%@CACHE_COLUMNS@,sd/@CACHE_COLUMNS@)*256+d%256)),f.x),f.y);
+    return true;
+}
+vec4 sampleLevel(vec2 pixel,int wanted){
+    vec4 color;
+    if(sampleResident(pixel,wanted,color))return color;
+    // Retain existing fine detail while the new zoom-out level is being built.
+    for(int level=wanted-1;level>=0;--level)if(sampleResident(pixel,level,color))return color;
+    for(int level=wanted+1;level<@LEVEL_COUNT@;++level)if(sampleResident(pixel,level,color))return color;
+    return vec4(0);
 }
 vec4 hook(){
+    // Keep the original MAIN texture intact for the native/packet dispatcher.
+    // Uploads validate the source token; an outgoing packet can only display
+    // this renderer's already cached image, never its raw transport layout.
+    if(any(notEqual(textureSize(HOOKED_raw,0),ivec2(1024,1025))))return vec4(0);
+    if(any(notEqual(texelFetch(HOOKED_raw,ivec2(1,0),0).rg,vec2(877,319))))return vec4(0);
     // Test instrumentation: each vertical strip reports an actual GPU page,
     // including its slot identity. CPU "sent" counters alone cannot prove this.
     if(audit_pages>0.0){
@@ -146,7 +181,7 @@ vec4 hook(){
     vec2 pos=(HOOKED_pos*target_size-vec2(margin_left,margin_top))/size;
     if(any(lessThan(pos,vec2(0)))||any(greaterThan(pos,vec2(1))))return vec4(0);
     vec2 reference=max(vec2(1),vec2(layout_width,layout_height));
-    float aspect=source.x/source.y;bool crop=aspect>16.0/9.0||aspect<9.0/16.0;
+    float aspect=source.x/source.y;bool crop=aspect>20.0/9.0||aspect<9.0/20.0;
     float fit=crop?max(size.y,size.x/aspect):min(size.y,size.x/aspect);
     float oldFit=crop?max(reference.y,reference.x/aspect):min(reference.y,reference.x/aspect);
     // The target framebuffer changes before Lua receives its resize event.
@@ -157,7 +192,9 @@ vec4 hook(){
     vec2 coverage=clamp(min(uv,1.0-uv)/(footprint/source)+.5,0.0,1.0);
     if(coverage.x*coverage.y<=0.0)return vec4(0);
     float step=max(footprint.x,footprint.y);vec4 color;
-    if(step<=1.001)color=texelAt(ivec2(floor(uv*source)),0);
+    // Pixel-art enlargement belongs to raster images only. Vectors retain
+    // antialiasing and coherent fallback at the finest addressable level too.
+    if(step<=1.001 && @IS_VECTOR@==0)color=texelAt(ivec2(floor(uv*source)),0);
     else {
         float lod=clamp(log2(step),0.0,float(@LEVEL_COUNT@-1));int level=int(floor(lod));
         color=mix(sampleLevel(uv*source,level),sampleLevel(uv*source,min(level+1,@LEVEL_COUNT@-1)),fract(lod));

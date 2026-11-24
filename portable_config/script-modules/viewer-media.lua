@@ -5,6 +5,10 @@ for _,ext in ipairs(mp.get_property_native('options/image-exts') or {}) do M.ext
 function M.image_path(path)
     return source.kind(path)=='image'
 end
+function M.animation()
+    local t=mp.get_property_native('current-tracks/video') or {}
+    return t.codec=='gif' and mp.get_property('file-format')=='gif'
+end
 -- Decoded tracks are authoritative. Album art is not moving video and an
 -- extension cannot turn a real movie into a photo (or a song into a movie).
 function M.mode(tracks)
@@ -18,6 +22,7 @@ function M.mode(tracks)
             end
         end
     end
+    if video and not audio and M.animation() then return 'image' end
     if video then return 'video' end
     if audio then return 'audio' end
     if image then return 'image' end
@@ -32,14 +37,23 @@ function M.reveal(path)
         if not success or (result and result.status~=0) then mp.msg.warn('Could not reveal file in Explorer') end
     end)
 end
+local image_kinds={}
+mp.register_event('file-loaded',function()
+    local path=mp.get_property('path');if path then image_kinds[path]=nil end
+end)
 function M.image_position()
     local total,current=0,0
+    local retained={}
     local pos=mp.get_property_number('playlist-pos',-1)
     for i,item in ipairs(mp.get_property_native('playlist') or {}) do
-        if M.image_path(item.filename) or (i-1==pos and M.current_image()) then
+        local cached=image_kinds[item.filename]
+        if cached==nil then cached=not not M.image_path(item.filename);image_kinds[item.filename]=cached end
+        retained[item.filename]=cached
+        if cached or (i-1==pos and M.current_image()) then
             total=total+1;if i-1==pos then current=total end
         end
     end
+    image_kinds=retained
     return current,total
 end
 return M

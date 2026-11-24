@@ -1,5 +1,6 @@
 -- Small, DPI-scaled feedback above the player chrome; no native outlined OSD.
 local assdraw=require 'mp.assdraw'
+local viewport=assert(loadfile(mp.find_config_file('script-modules/viewer-viewport.lua')))()
 local overlay=mp.create_osd_overlay('ass-events')
 overlay.z=4000
 local measure=mp.create_osd_overlay('ass-events')
@@ -14,7 +15,8 @@ local function text_bounds(value,size,d)
     end
     return measured_bounds
 end
-local toast,boost,boost_started=nil,0,0
+local notices,serial={},0
+local boost,boost_started=0,0
 local speed_suppressed_until,loaded_at=0,mp.get_time()
 local render,timer
 local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
@@ -32,14 +34,23 @@ local function animate()
     if not timer:is_enabled() then timer:resume() end
     render()
 end
-local function show_toast(value,duration)
+local function show_toast(value,duration,id,priority)
     if not value or value=='' then return end
-    toast={text=value,start=mp.get_time(),duration=duration or 2.2}
+    serial=serial+1
+    id=id or ('toast-'..serial)
+    local previous=notices[id]
+    notices[id]={id=id,text=value,start=previous and previous.start or mp.get_time(),
+        expires=mp.get_time()+(duration or 2.2),duration=duration or 2.2,
+        order=previous and previous.order or serial,priority=priority or false}
+    animate()
+end
+local function dismiss(id)
+    notices[id]=nil
     animate()
 end
 render=function()
     local d=mp.get_property_native('osd-dimensions') or {w=0,h=0}
-    if d.w<=0 or d.h<=0 then return end
+    if not viewport.valid(d) then return end
     local s=clamp(mp.get_property_number('display-hidpi-scale',1),1,4)
     local a=assdraw.ass_new()
     local now=mp.get_time()
@@ -69,41 +80,89 @@ render=function()
         text(a,x+61*s-measured.x0,y+h/2,20*s,caption,d)
         boost_state={active=true,text=caption,levels=levels,x=x,y=y,w=w,h=h,padding_left=17*s,padding_right=17*s}
     end
-    if toast and now-toast.start>=toast.duration then toast=nil end
-    local toast_state={active=false}
-    if toast then
-        local age=now-toast.start
-        local phase=clamp(math.min(age/.22,(toast.duration-age)/.22),0,1)
+    local visible={}
+    local moving=boost>0
+    for id,notice in pairs(notices) do
+        if now>=notice.expires then notices[id]=nil
+        else visible[#visible+1]=notice end
+    end
+    table.sort(visible,function(a,b)
+        if a.priority~=b.priority then return a.priority end
+        return a.order<b.order
+    end)
+    local states={}
+    for index,notice in ipairs(visible) do
+        local age=now-notice.start
+        local phase=clamp(math.min(age/.22,(notice.expires-now)/.22),0,1)
         local eased=1-(1-phase)^3
         local units=0
-        for c in toast.text:gmatch('[%z\1-\127\194-\244][\128-\191]*') do units=units+(#c>1 and 1 or .55) end
+        for c in notice.text:gmatch('[%z\1-\127\194-\244][\128-\191]*') do units=units+(#c>1 and 1 or .55) end
         local w,h=math.min(d.w-24*s,math.max(144,units*20+36)*s),42*s
-        local x,y=-w+(w+16*s)*eased,60*s
+        local x,y=-w+(w+16*s)*eased,(60+(index-1)*48)*s
         box(a,x,y,w,h,18)
-        text(a,x+20*s,y+h/2,20*s,toast.text,d)
-        toast_state={active=true,text=toast.text,x=x,y=y,w=w,h=h,progress=phase}
+        text(a,x+20*s,y+h/2,20*s,notice.text,d)
+        states[#states+1]={active=true,id=notice.id,text=notice.text,x=x,y=y,w=w,h=h,
+            progress=phase,persistent=notice.duration==math.huge}
+        if notice.duration~=math.huge or age<.22 then moving=true end
     end
     mp.set_property_native('user-data/viewer/boost-hud',boost_state)
-    mp.set_property_native('user-data/viewer/toast',toast_state)
-    overlay.res_x=d.w;overlay.res_y=d.h;overlay.data=a.text;overlay:update()
-    if boost<=0 and (not toast or (toast.duration==math.huge and now-toast.start>=.22)) then timer:kill() end
+    mp.set_property_native('user-data/viewer/toasts',states)
+    mp.set_property_native('user-data/viewer/toast',states[1] or {active=false})
+    overlay.res_x=d.w;overlay.res_y=d.h;overlay.data=a.text;viewport.publish(overlay)
+    if not moving then timer:kill() end
 end
+
 timer=mp.add_periodic_timer(1/30,render)
 timer:kill()
-mp.register_script_message('toast',function(value) show_toast(value) end)
+-- Each notice owns its lifetime; named notices can be replaced or explicitly ended.
+mp.register_script_message('toast',function(value,duration,id)
+    show_toast(value,duration=='persistent' and math.huge or tonumber(duration),id)
+end)
+mp.register_script_message('toast-dismiss',dismiss)
+local operations={}
+local function start_operation(id,label,delay)
+    if not id or id=='' then return end
+    local old=operations[id];if old then old:kill() end
+    local key='operation:'..id
+    if notices[key] then
+        show_toast(label,math.huge,key,true);operations[id]=nil;return
+    end
+    local pending
+    pending=mp.add_timeout(math.max(0,tonumber(delay) or 2.5),function()
+        if operations[id]~=pending then return end
+        operations[id]=nil;show_toast(label,math.huge,key,true)
+    end)
+    operations[id]=pending
+end
+local function end_operation(id,message,only_visible)
+    if operations[id] then operations[id]:kill();operations[id]=nil end
+    local key='operation:'..id
+    if only_visible and (not notices[key] or notices[key].duration~=math.huge) then return end
+    if message and message~='' then
+        -- Keep the existing slot: completion never leaves an empty intermediate frame.
+        show_toast(message,2.2,key,true)
+    else dismiss(key) end
+end
+mp.register_script_message('operation-start',start_operation)
+mp.register_script_message('operation-end',end_operation)
+mp.register_event('start-file',function() start_operation('media-load','正在加载媒体…') end)
+mp.register_event('file-loaded',function() end_operation('media-load','媒体加载完成',true) end)
+mp.register_event('end-file',function(event)
+    end_operation('media-load',event.reason=='error' and '媒体加载失败' or '媒体加载已取消',event.reason~='error')
+end)
 mp.observe_property('user-data/viewer/image-stream-status','native',function(_,state)
     if state and state.phase=='error' then
-        show_toast('图片加载失败：'..(state.message or '读取进程异常结束'),math.huge)
-    elseif toast and toast.duration==math.huge then toast=nil;render() end
+        show_toast('图片加载失败：'..(state.message or '读取进程异常结束'),math.huge,'image-error',true)
+    else dismiss('image-error') end
 end)
 mp.observe_property('user-data/viewer/boost-speed','number',function(_,value)
     value=value or 0
-    if boost<=0 and value>0 then boost_started=mp.get_time();toast=nil end
+    if boost<=0 and value>0 then boost_started=mp.get_time() end
     if boost>0 or value>0 then speed_suppressed_until=mp.get_time()+.3 end
     boost=value;animate()
 end)
-for _,property in ipairs({'osd-dimensions','display-hidpi-scale'}) do
-    mp.observe_property(property,'native',function() if toast or boost>0 then render() end end)
+for _,property in ipairs({'osd-dimensions','display-hidpi-scale','window-minimized'}) do
+    mp.observe_property(property,'native',function() if next(notices) or boost>0 then render() end end)
 end
 mp.register_event('file-loaded',function() loaded_at=mp.get_time() end)
 local properties={

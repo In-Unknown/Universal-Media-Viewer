@@ -10,20 +10,94 @@
 //!PARAM span_y
 //!TYPE DYNAMIC float
 1.0
-//!PARAM source_alpha
-//!TYPE int
+//!PARAM margin_left
+//!TYPE DYNAMIC float
 0
+//!PARAM margin_top
+//!TYPE DYNAMIC float
+0
+//!PARAM margin_right
+//!TYPE DYNAMIC float
+0
+//!PARAM margin_bottom
+//!TYPE DYNAMIC float
+0
+//!PARAM layout_width
+//!TYPE DYNAMIC float
+1
+//!PARAM layout_height
+//!TYPE DYNAMIC float
+1
+//!PARAM source_aspect
+//!TYPE DYNAMIC float
+1
+//!PARAM auto_view
+//!TYPE DYNAMIC float
+1
+//!PARAM image_rotation
+//!TYPE DYNAMIC float
+0
+
+//!TEXTURE VIEWER_FRAME_SOURCE
+//!SIZE 1 1
+//!FORMAT rgba32f
+//!STORAGE
+
+//!HOOK MAIN
+//!BIND HOOKED
+//!BIND VIEWER_FRAME_SOURCE
+//!SAVE VIEWER_SOURCE_RECORD
+//!WIDTH 1
+//!HEIGHT 1
+//!COMPUTE 1 1
+//!DESC Record current image dimensions
+void hook() {
+    // GPU-local metadata written by this frame, consumed after its color
+    // conversion. No delayed Lua mask or source alpha modification.
+    bool packet=all(equal(textureSize(HOOKED_raw,0),ivec2(1024,1025)));
+    if(packet)packet=all(equal(texelFetch(HOOKED_raw,ivec2(1,0),0).rg,vec2(877,319)));
+    imageStore(VIEWER_FRAME_SOURCE,ivec2(0),vec4(HOOKED_size,packet?1.0:0.0,0));
+    imageStore(out_image,ivec2(0),vec4(0));
+}
 
 //!HOOK MAIN
 //!BIND HOOKED
 //!WIDTH OUTPUT.w
 //!HEIGHT OUTPUT.h
+//!BIND VIEWER_FRAME_SOURCE
 //!DESC Viewer subpixel image transform
 vec4 hook() {
+    vec2 target=1.0/fwidth(HOOKED_pos);
+    bool packet=all(equal(textureSize(HOOKED_raw,0),ivec2(1024,1025)));
+    if(packet)packet=all(equal(texelFetch(HOOKED_raw,ivec2(1,0),0).rg,vec2(877,319)));
+    if(packet){
+        // A hybrid renderer substitutes its reconstructed tile view here.
+        // Transport bytes must never enter ordinary photograph sampling.
+        return vec4(0); // A native-only renderer must never expose a transport atlas.
+    }
     // Keep mpv's source crop and destination rectangle fixed. The original
     // image texture is sampled with one coherent floating-point transform.
-    vec2 uv = (HOOKED_pos - vec2(center_x, center_y)) / vec2(span_x, span_y) + 0.5;
-    vec2 pixel = fwidth(uv);
+    vec2 size=max(vec2(1),target-vec2(margin_left+margin_right,margin_top+margin_bottom));
+    vec2 pos=(HOOKED_pos*target-vec2(margin_left,margin_top))/size;
+    if(any(lessThan(pos,vec2(0)))||any(greaterThan(pos,vec2(1))))return vec4(0);
+    vec2 reference=max(vec2(1),vec2(layout_width,layout_height));
+    bool crop=source_aspect>20.0/9.0||source_aspect<9.0/20.0;
+    float fit=crop?max(size.y,size.x/source_aspect):min(size.y,size.x/source_aspect);
+    float oldFit=crop?max(reference.y,reference.x/source_aspect):min(reference.y,reference.x/source_aspect);
+    vec2 span=vec2(span_x,span_y)*reference/size*(fit/oldFit);
+    vec2 center=vec2(center_x,center_y);
+    if(auto_view>0.5){
+        // Derive initial fit from THIS frame, not the asynchronously published
+        // dimensions of the next file. Old/new frames both retain their aspect.
+        float aspect=HOOKED_size.x/HOOKED_size.y;
+        bool cropped=aspect>20.0/9.0||aspect<9.0/20.0;
+        float height=cropped?max(size.y,size.x/aspect):min(size.y,size.x/aspect);
+        span=vec2(height*aspect,height)/size;center=vec2(.5);
+        if(aspect>20.0/9.0)center.x=image_rotation>=180.0?1.0-span.x*.5:span.x*.5;
+        if(aspect<9.0/20.0)center.y=(image_rotation==90.0||image_rotation==180.0)?1.0-span.y*.5:span.y*.5;
+    }
+    vec2 uv = (pos - center) / span + 0.5;
+    vec2 pixel = 1.0/(size*span);
     if (any(lessThan(min(uv, 1.0-uv), -0.5 * pixel))) return vec4(0.0);
     // Integrate the source footprint during minification. A fixed sample grid
     // changes continuously with scale; switching integer-sized kernels would
@@ -37,26 +111,43 @@ vec4 hook() {
         }
     }
     color /= 16.0;
-    // Alpha-bearing sources already have a native premultiplied MAIN path.
-    if (source_alpha != 0) {
-        vec2 edge = clamp(min(uv, 1.0-uv) / pixel + 0.5, 0.0, 1.0);
-        color *= edge.x * edge.y;
-    }
     return color;
 }
 
 //!HOOK PREOUTPUT
-//!WHEN source_alpha 0 =
 //!BIND HOOKED
+//!BIND VIEWER_FRAME_SOURCE
 //!COMPONENTS 4
 //!DESC Viewer image coverage over native canvas
 vec4 hook() {
-    // Still in the camera's unrotated viewport, but now in target RGB.
-    vec2 uv = (HOOKED_pos - vec2(center_x, center_y)) / vec2(span_x, span_y) + 0.5;
-    vec2 edge = clamp(min(uv, 1.0-uv) / fwidth(uv) + 0.5, 0.0, 1.0);
-    float coverage = edge.x * edge.y;
+    vec2 target=1.0/fwidth(HOOKED_pos);
+    if(imageLoad(VIEWER_FRAME_SOURCE,ivec2(0)).z>0.5)return HOOKED_tex(HOOKED_pos);
+    vec2 size=max(vec2(1),target-vec2(margin_left+margin_right,margin_top+margin_bottom));
+    vec2 pos=(HOOKED_pos*target-vec2(margin_left,margin_top))/size;
+    if(any(lessThan(pos,vec2(0)))||any(greaterThan(pos,vec2(1))))return vec4(0);
+    vec2 reference=max(vec2(1),vec2(layout_width,layout_height));
+    bool crop=source_aspect>20.0/9.0||source_aspect<9.0/20.0;
+    float fit=crop?max(size.y,size.x/source_aspect):min(size.y,size.x/source_aspect);
+    float oldFit=crop?max(reference.y,reference.x/source_aspect):min(reference.y,reference.x/source_aspect);
+    vec2 span=vec2(span_x,span_y)*reference/size*(fit/oldFit);
+    vec2 center=vec2(center_x,center_y);
+    if(auto_view>0.5){
+        vec2 source=imageLoad(VIEWER_FRAME_SOURCE,ivec2(0)).xy;
+        float aspect=source.x/source.y;
+        bool cropped=aspect>20.0/9.0||aspect<9.0/20.0;
+        float height=cropped?max(size.y,size.x/aspect):min(size.y,size.x/aspect);
+        span=vec2(height*aspect,height)/size;center=vec2(.5);
+        if(aspect>20.0/9.0)center.x=image_rotation>=180.0?1.0-span.x*.5:span.x*.5;
+        if(aspect<9.0/20.0)center.y=(image_rotation==90.0||image_rotation==180.0)?1.0-span.y*.5:span.y*.5;
+    }
+    vec2 uv=(pos-center)/span+.5;
+    // Analytic derivative avoids D3D11's prohibition on derivatives of UAV
+    // loads. The transform is affine, so one output pixel is exactly this UV.
+    vec2 pixel=1.0/(size*span);
+    vec2 edge=clamp(min(uv,1.0-uv)/pixel+.5,0.0,1.0);
+    float coverage=edge.x*edge.y;
     vec4 c = HOOKED_tex(HOOKED_pos);
-    // An opaque source retains its "no alpha" metadata with COMPONENTS 4;
-    // provide premultiplied RGB for the native background blend ourselves.
-    return vec4(c.rgb * coverage, coverage);
+    // Apply synthetic coverage only after color management, including images
+    // with native transparency. Their original alpha remains part of c.
+    return c * coverage;
 }

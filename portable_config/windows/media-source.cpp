@@ -24,6 +24,7 @@
 #include <thread>
 #include <vector>
 #include "media-source-registry.h"
+#include "media-content.h"
 #include "ncmdump/aes.h"
 #include "third-party/cjson/cJSON.h"
 using Bytes = std::vector<unsigned char>;
@@ -42,24 +43,37 @@ static void put32(Bytes& b,uint32_t n) {for(int i=3;i>=0;--i)b.push_back((n>>(i*
 static void putle32(Bytes& b,uint32_t n) {for(int i=0;i<4;++i)b.push_back((n>>(i*8))&255);}
 static void sync32(Bytes& b,uint32_t n) {require(n<0x10000000,"ID3 block too large");for(int i=3;i>=0;--i)b.push_back((n>>(i*7))&127);}
 class File {
-    HANDLE handle=INVALID_HANDLE_VALUE;
-    std::mutex lock;
+    std::wstring path;
+    BY_HANDLE_FILE_INFORMATION identity{};
+    struct Handle{HANDLE value=INVALID_HANDLE_VALUE;~Handle(){if(value!=INVALID_HANDLE_VALUE)CloseHandle(value);}};
+    HANDLE open()const{
+        auto handle=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
+            nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+        require(handle!=INVALID_HANDLE_VALUE,"Cannot open source file");return handle;
+    }
 public:
     uint64_t size=0;
-    explicit File(const std::wstring& path) {
-        handle=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
-        require(handle!=INVALID_HANDLE_VALUE,"Cannot open source file");
-        LARGE_INTEGER n{}; if(!GetFileSizeEx(handle,&n)){CloseHandle(handle);handle=INVALID_HANDLE_VALUE;throw std::runtime_error("Cannot stat source file");} size=n.QuadPart;
+    explicit File(const std::wstring& filename):path(filename){
+        Handle handle{open()};
+        require(GetFileInformationByHandle(handle.value,&identity),"Cannot stat source file");
+        size=(uint64_t(identity.nFileSizeHigh)<<32)|identity.nFileSizeLow;
     }
-    ~File(){if(handle!=INVALID_HANDLE_VALUE)CloseHandle(handle);}
-    Bytes read(uint64_t offset,size_t count) {
-        require(offset<=size && count<=size-offset,"Truncated source block");
-        Bytes b(count); if(!count)return b;
-        std::lock_guard<std::mutex> guard(lock); LARGE_INTEGER pos{};pos.QuadPart=offset;
-        require(SetFilePointerEx(handle,pos,nullptr,FILE_BEGIN),"Cannot seek source file");
-        DWORD got=0;require(count<=MAXDWORD && ReadFile(handle,b.data(),DWORD(count),&got,nullptr) && got==count,"Cannot read source file");return b;
+    Bytes read(uint64_t offset,size_t count){
+        require(offset<=size&&count<=size-offset,"Truncated source block");
+        Bytes b(count);if(!count)return b;
+        // Cached readers must not keep editors from replacing their originals.
+        // Each cache miss opens briefly and verifies the captured source identity.
+        Handle handle{open()};BY_HANDLE_FILE_INFORMATION now{};
+        require(GetFileInformationByHandle(handle.value,&now)&&
+            now.dwVolumeSerialNumber==identity.dwVolumeSerialNumber&&now.nFileIndexHigh==identity.nFileIndexHigh&&now.nFileIndexLow==identity.nFileIndexLow&&
+            now.nFileSizeHigh==identity.nFileSizeHigh&&now.nFileSizeLow==identity.nFileSizeLow&&
+            CompareFileTime(&now.ftLastWriteTime,&identity.ftLastWriteTime)==0,"Source changed during read");
+        LARGE_INTEGER pos{};pos.QuadPart=offset;
+        require(SetFilePointerEx(handle.value,pos,nullptr,FILE_BEGIN),"Cannot seek source file");
+        DWORD got=0;require(count<=MAXDWORD&&ReadFile(handle.value,b.data(),DWORD(count),&got,nullptr)&&got==count,"Cannot read source file");return b;
     }
 };
+
 static Bytes decrypt(Bytes cipher,const unsigned char* key) {
     require(!cipher.empty() && cipher.size()%16==0,"Invalid AES block length");
     AES aes(key);Bytes plain(cipher.size());
@@ -174,44 +188,125 @@ public:
 class FixtureSource final:public MediaSource {
     File file;
 public:
-    explicit FixtureSource(const std::wstring& path):file(path){format="fixture";contentType="application/octet-stream";}
+    explicit FixtureSource(const std::wstring& path):file(path){require(file.size>=8,"Truncated fixture");format="fixture";contentType="application/octet-stream";}
+    uint64_t size()const override{return file.size-8;}
+    size_t metadataSize()const override{return 0;}
+    Bytes read(uint64_t offset,size_t count)override{return file.read(offset+8,count);}
+};
+#endif
+class RawSource final:public MediaSource {
+    File file;
+public:
+    explicit RawSource(const std::wstring& path):file(path){format="raw";contentType="application/octet-stream";}
     uint64_t size()const override{return file.size;}
     size_t metadataSize()const override{return 0;}
     Bytes read(uint64_t offset,size_t count)override{return file.read(offset,count);}
 };
-#endif
+#include "image-codec-source.h"
 static std::shared_ptr<MediaSource> openSource(const std::wstring& path){
-    static const auto adapters=[]{
+    static const auto directory=[]{
         wchar_t exe[32768];auto n=GetModuleFileNameW(nullptr,exe,32768);
         require(n>0&&n<32768,"Cannot locate adapter registry");
-        return media_source::registry(std::filesystem::path(std::wstring(exe,n)).parent_path());
+        return std::filesystem::path(std::wstring(exe,n)).parent_path();
     }();
+    static const auto adapters=media_source::registry(directory);
     using Factory=std::shared_ptr<MediaSource>(*)(const std::wstring&);
     static const std::map<std::string,Factory> factories={
         {"ncm",[](const std::wstring& p)->std::shared_ptr<MediaSource>{return std::make_shared<NcmSource>(p);}},
         {"tiff",[](const std::wstring& p)->std::shared_ptr<MediaSource>{return std::make_shared<TiffCompositeSource>(p);}},
         {"photoshop",[](const std::wstring& p)->std::shared_ptr<MediaSource>{return std::make_shared<PhotoshopCompositeSource>(p);}},
+        {"native-image",[](const std::wstring& p)->std::shared_ptr<MediaSource>{return std::make_shared<RawSource>(p);}},
+        {"document-image",[](const std::wstring& p)->std::shared_ptr<MediaSource>{return std::make_shared<LegacyImageSource>(p,true);}},
+        {"legacy-image",[](const std::wstring& p)->std::shared_ptr<MediaSource>{return std::make_shared<LegacyImageSource>(p);}},
 #ifdef VIEWER_SOURCE_TEST_ADAPTER
         {"fixture",[](const std::wstring& p)->std::shared_ptr<MediaSource>{return std::make_shared<FixtureSource>(p);}},
 #endif
     };
-    auto adapter=adapters.find(media_source::extension(path));require(adapter!=adapters.end(),"Unregistered media adapter extension");
+    auto detected=media_content::probe(directory,path);
+    auto adapter=adapters.find(detected.format);
+    if(detected.format.empty()){
+        auto hint=adapters.find(media_source::extension(path));
+        if(hint!=adapters.end()&&(hint->second.decoder=="legacy-image"||hint->second.decoder=="document-image"||hint->second.decoder=="native-image"))adapter=hint;
+    }
+    if(adapter==adapters.end())return std::make_shared<RawSource>(path);
     auto factory=factories.find(adapter->second.decoder);require(factory!=factories.end(),"Media adapter decoder is not implemented");
     return factory->second(path);
 }
+// Compressed source-byte LRU. Local decoders keep their native paths; the
+// session input used for comparison revisits can retain a bounded time window
+// without transcoding or changing codec/color metadata.
+class BufferedSource final:public MediaSource {
+    std::shared_ptr<MediaSource> source;
+    struct Block{Bytes bytes;uint64_t age;};
+    std::map<uint64_t,Block> blocks;
+    inline static std::mutex mutex;
+    inline static uint64_t tick=0,total=0;
+    inline static std::vector<BufferedSource*> buffers;
+    uint64_t bytes=0,hits=0,misses=0;
+    static constexpr uint64_t edge=256*1024,budget=48ULL*1024*1024,totalBudget=144ULL*1024*1024;
+public:
+    explicit BufferedSource(std::shared_ptr<MediaSource> src):source(std::move(src)){
+        format=source->format;contentType=source->contentType;
+        std::lock_guard<std::mutex> guard(mutex);buffers.push_back(this);
+    }
+    ~BufferedSource(){std::lock_guard<std::mutex> guard(mutex);total-=bytes;buffers.erase(std::remove(buffers.begin(),buffers.end(),this),buffers.end());}
+    std::string stats(){std::lock_guard<std::mutex> guard(mutex);return "{\"bytes\":"+std::to_string(bytes)+",\"total_bytes\":"+std::to_string(total)+",\"hits\":"+std::to_string(hits)+",\"misses\":"+std::to_string(misses)+"}";}
+    uint64_t size()const override{return source->size();}
+    size_t metadataSize()const override{return source->metadataSize();}
+    Bytes read(uint64_t offset,size_t count)override{
+        require(offset<=size()&&count<=size()-offset,"Read beyond buffered source");
+        std::unique_lock<std::mutex> guard(mutex);Bytes result;result.reserve(count);
+        while(count){
+            auto id=offset/edge;auto it=blocks.find(id);
+            if(it==blocks.end()){
+                // Disk/decryption/adapter reads must not hold the global LRU
+                // lock: a slow neighbor or analysis miss would stall cached
+                // playback on every other source. Source readers are immutable
+                // and use independent file handles, so misses can run in parallel.
+                guard.unlock();
+                auto data=source->read(id*edge,size_t(std::min(edge,size()-id*edge)));
+                guard.lock();
+                ++misses;
+                // Another request may have filled the same block while I/O ran.
+                it=blocks.find(id);
+                if(it==blocks.end()){
+                    while(bytes+data.size()>budget||total+data.size()>totalBudget){
+                        BufferedSource* victim=nullptr;uint64_t oldest=UINT64_MAX,block=0;
+                        for(auto* candidate:buffers){
+                            if(bytes+data.size()>budget&&candidate!=this)continue;
+                            for(auto& item:candidate->blocks)if(item.second.age<oldest){oldest=item.second.age;block=item.first;victim=candidate;}
+                        }
+                        require(victim!=nullptr,"Invalid byte cache budget");
+                        auto old=victim->blocks.find(block);total-=old->second.bytes.size();victim->bytes-=old->second.bytes.size();victim->blocks.erase(old);
+                    }
+                    bytes+=data.size();total+=data.size();it=blocks.emplace(id,Block{std::move(data),++tick}).first;
+                }
+            }else ++hits;
+            it->second.age=++tick;size_t skip=size_t(offset%edge),n=std::min(count,it->second.bytes.size()-skip);
+            result.insert(result.end(),it->second.bytes.begin()+skip,it->second.bytes.begin()+skip+n);offset+=n;count-=n;
+        }
+        return result;
+    }
+};
 struct Cached {std::shared_ptr<MediaSource> source;Clock::time_point touched;uint64_t size,stamp;};
 static std::map<std::wstring,Cached> cache;
 static std::mutex cacheMutex;
 static std::shared_ptr<MediaSource> acquire(const std::wstring& path) {
     WIN32_FILE_ATTRIBUTE_DATA info{};require(GetFileAttributesExW(path.c_str(),GetFileExInfoStandard,&info),"Source is unavailable");
     uint64_t size=(uint64_t(info.nFileSizeHigh)<<32)|info.nFileSizeLow,stamp=(uint64_t(info.ftLastWriteTime.dwHighDateTime)<<32)|info.ftLastWriteTime.dwLowDateTime;
-    std::lock_guard<std::mutex> guard(cacheMutex);auto it=cache.find(path);
+    std::unique_lock<std::mutex> guard(cacheMutex);auto it=cache.find(path);
     if(it!=cache.end()&&it->second.size==size&&it->second.stamp==stamp){it->second.touched=Clock::now();return it->second.source;}
-    auto src=openSource(path);
-    while(cache.size()>=8){auto oldest=std::min_element(cache.begin(),cache.end(),[](auto& a,auto& b){return a.second.touched<b.second.touched;});cache.erase(oldest);}
+    // Opening an adapter can read/decrypt headers too. Do not serialize a
+    // playback reconnect behind an unrelated metadata/neighbor construction.
+    guard.unlock();
+    auto src=std::make_shared<BufferedSource>(openSource(path));
+    guard.lock();
+    it=cache.find(path);
+    if(it!=cache.end()&&it->second.size==size&&it->second.stamp==stamp){it->second.touched=Clock::now();return it->second.source;}
+    while(cache.size()>=3){auto oldest=std::min_element(cache.begin(),cache.end(),[](auto& a,auto& b){return a.second.touched<b.second.touched;});cache.erase(oldest);}
     cache[path]={src,Clock::now(),size,stamp};return src;
 }
-static void expire(){std::lock_guard<std::mutex> guard(cacheMutex);for(auto it=cache.begin();it!=cache.end();){if(it->second.source.use_count()==1&&Clock::now()-it->second.touched>std::chrono::seconds(3))it=cache.erase(it);else ++it;}}
+static void expire(){std::lock_guard<std::mutex> guard(cacheMutex);for(auto it=cache.begin();it!=cache.end();){if(it->second.source.use_count()==1&&Clock::now()-it->second.touched>std::chrono::seconds(120))it=cache.erase(it);else ++it;}}
 static std::string hex(const Bytes& b){static const char* chars="0123456789abcdef";std::string s;for(auto c:b){s+=chars[c>>4];s+=chars[c&15];}return s;}
 static std::string unhex(const std::string& s){require(s.size()%2==0&&s.size()<131072,"Invalid source path");std::string out;for(size_t i=0;i<s.size();i+=2){auto nib=[](char c){if(c>='0'&&c<='9')return c-'0';if(c>='a'&&c<='f')return c-'a'+10;throw std::runtime_error("Invalid hex path");};char c=char((nib(s[i])<<4)|nib(s[i+1]));require(c!=0,"Invalid source path");out+=c;}return out;}
 static bool sendAll(SOCKET s,const void* data,size_t count){auto p=static_cast<const char*>(data);while(count&&!stopping){int n=send(s,p,int(std::min<size_t>(count,65536)),0);if(n<=0)return false;p+=n;count-=n;}return count==0;}
@@ -225,7 +320,12 @@ static void respond(SOCKET sock,const std::string& token) {
         require(method=="GET"||method=="HEAD","Unsupported method");std::string route="/"+token+"/";require(target.rfind(route,0)==0,"Unknown resource");
         auto end=target.find('/',route.size());require(end!=std::string::npos,"Invalid resource");auto sourcePath=wide(unhex(target.substr(route.size(),end-route.size())));
         require(sourcePath.size()>3&&sourcePath[1]==L':'&&(sourcePath[2]==L'\\'||sourcePath[2]==L'/'),"Only local absolute paths are supported");
-        auto src=acquire(sourcePath);uint64_t total=src->size(),begin=0,finish=total-1;bool partial=false;
+        auto src=acquire(sourcePath);
+        if(target.substr(end)=="/cache-stats"){
+            auto buffered=dynamic_cast<BufferedSource*>(src.get());require(buffered,"Missing byte cache");auto body=buffered->stats();
+            sendText(sock,"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: "+std::to_string(body.size())+"\r\nConnection: close\r\n\r\n"+body);return;
+        }
+        uint64_t total=src->size(),begin=0,finish=total-1;bool partial=false;
         std::istringstream headers(request.substr(first+2));std::string header;
         while(std::getline(headers,header)){if(!header.empty()&&header.back()=='\r')header.pop_back();auto colon=header.find(':');if(colon==std::string::npos)continue;auto name=header.substr(0,colon);std::transform(name.begin(),name.end(),name.begin(),[](unsigned char c){return char(tolower(c));});
             if(name=="range"){auto value=header.substr(colon+1);value.erase(0,value.find_first_not_of(" \t"));require(!partial&&value.rfind("bytes=",0)==0,"Invalid range");value=value.substr(6);auto dash=value.find('-');require(dash!=std::string::npos&&value.find(',')==std::string::npos,"Unsupported range");

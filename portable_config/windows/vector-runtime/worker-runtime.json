@@ -1,0 +1,333 @@
+{
+  "packages": [
+    "mingw-w64-x86_64-brotli",
+    "mingw-w64-x86_64-bzip2",
+    "mingw-w64-x86_64-cairo",
+    "mingw-w64-x86_64-expat",
+    "mingw-w64-x86_64-fontconfig",
+    "mingw-w64-x86_64-freetype",
+    "mingw-w64-x86_64-fribidi",
+    "mingw-w64-x86_64-gcc-libs",
+    "mingw-w64-x86_64-gdk-pixbuf2",
+    "mingw-w64-x86_64-gettext-runtime",
+    "mingw-w64-x86_64-glib2",
+    "mingw-w64-x86_64-graphite2",
+    "mingw-w64-x86_64-harfbuzz",
+    "mingw-w64-x86_64-imath",
+    "mingw-w64-x86_64-jbigkit",
+    "mingw-w64-x86_64-lcms2",
+    "mingw-w64-x86_64-lerc",
+    "mingw-w64-x86_64-libdatrie",
+    "mingw-w64-x86_64-libdeflate",
+    "mingw-w64-x86_64-libffi",
+    "mingw-w64-x86_64-libiconv",
+    "mingw-w64-x86_64-libjpeg-turbo",
+    "mingw-w64-x86_64-libpng",
+    "mingw-w64-x86_64-librsvg",
+    "mingw-w64-x86_64-libthai",
+    "mingw-w64-x86_64-libtiff",
+    "mingw-w64-x86_64-libwebp",
+    "mingw-w64-x86_64-libwinpthread",
+    "mingw-w64-x86_64-libxml2",
+    "mingw-w64-x86_64-openexr",
+    "mingw-w64-x86_64-openjph",
+    "mingw-w64-x86_64-pango",
+    "mingw-w64-x86_64-pcre2",
+    "mingw-w64-x86_64-pixman",
+    "mingw-w64-x86_64-xz",
+    "mingw-w64-x86_64-zlib",
+    "mingw-w64-x86_64-zstd"
+  ],
+  "files": [
+    {
+      "name": "libbrotlicommon.dll",
+      "bytes": 143429,
+      "sha256": "ca7bc06ead80259971badf2cd0bfc688db9154dad65f139f49a38b4be9976f97"
+    },
+    {
+      "name": "libbrotlidec.dll",
+      "bytes": 62461,
+      "sha256": "a142dc6cfa77cb907028aa9426f486f3d8de37855e8db2ae2894147908121881"
+    },
+    {
+      "name": "libbrotlienc.dll",
+      "bytes": 788364,
+      "sha256": "50c3aca8abcf0d5576f0b62dbd608be285246f8fd1b48ef87d58fa6b8b744e5f"
+    },
+    {
+      "name": "libbz2-1.dll",
+      "bytes": 100964,
+      "sha256": "b79cd3a7102e359ef6324e98966a67939e58ec2b651ae2847cae84a4dfa453f7"
+    },
+    {
+      "name": "libcairo-2.dll",
+      "bytes": 1247164,
+      "sha256": "c474166543aed18b389b20122ca2741189504994dafd86cd5ed121e95bd82ce4"
+    },
+    {
+      "name": "libcairo-gobject-2.dll",
+      "bytes": 35639,
+      "sha256": "faf68e5929b89461ad58c5d26c549cde07bc06b368fb89ace82923df645c9bd5"
+    },
+    {
+      "name": "libdatrie-1.dll",
+      "bytes": 35033,
+      "sha256": "2f784872e6404e57847201fe1e7e591bd5b5be4a319ef38ebcb36014ac7f385d"
+    },
+    {
+      "name": "libdeflate.dll",
+      "bytes": 99228,
+      "sha256": "3f3fc3a73bc3623dc93b37bb321c484d3731d93006fd01c0495d15711826eb44"
+    },
+    {
+      "name": "libexpat-1.dll",
+      "bytes": 235012,
+      "sha256": "8ba8728e1da218d6a1fbaf4d361f01c74666c0c42b6bbc12bb86099efc2d82e3"
+    },
+    {
+      "name": "libffi-8.dll",
+      "bytes": 35245,
+      "sha256": "50dfc57a84732fd606bd8e77c9966072b4fb0d33dc62167b13db195560d0bb47"
+    },
+    {
+      "name": "libfontconfig-1.dll",
+      "bytes": 345383,
+      "sha256": "a8e329886184dc33f55082d29f18a33e244c1b0377bd069d9542b66a01221724"
+    },
+    {
+      "name": "libfreetype-6.dll",
+      "bytes": 790651,
+      "sha256": "bbb3e6390ee229c867ef31f10e42a49a61a92e434a11d40c6139a2608ebc6194"
+    },
+    {
+      "name": "libfribidi-0.dll",
+      "bytes": 156403,
+      "sha256": "84930fd86a3b46b62794a3bbaff21fbbaeaade5ff7cdc70be7f717ad29af87ed"
+    },
+    {
+      "name": "libgcc_s_seh-1.dll",
+      "bytes": 151732,
+      "sha256": "278f1101f2371c58b6b412a3206718e22343940a5164aceb4fb75f2bf3b38ed4"
+    },
+    {
+      "name": "libgdk_pixbuf-2.0-0.dll",
+      "bytes": 358157,
+      "sha256": "d2766dad622e3f1d9924a750c951a07347ab86628c9fa051831fd4b45d82f425"
+    },
+    {
+      "name": "libgio-2.0-0.dll",
+      "bytes": 1914647,
+      "sha256": "39d25f5149a0b7de6dd113dd1c9b987f85c344b35d70871d62611bbc3d15b820"
+    },
+    {
+      "name": "libglib-2.0-0.dll",
+      "bytes": 1567161,
+      "sha256": "716845eedea56a2f5274e0b64a994a6291ebd5b8e7f0a22b6265dfde5508dc3a"
+    },
+    {
+      "name": "libgmodule-2.0-0.dll",
+      "bytes": 26748,
+      "sha256": "3c3bd9e0297e5d45fe6deaae5fec21f49a732d011a0579532321a2a3ece2f6c0"
+    },
+    {
+      "name": "libgobject-2.0-0.dll",
+      "bytes": 359987,
+      "sha256": "3aa808ff8b908f46a39b3f26ea09baa17cecacd027b68ec99ae090162ef601fd"
+    },
+    {
+      "name": "libgraphite2.dll",
+      "bytes": 152538,
+      "sha256": "f927efecd958f0e54a24ae297f86cd6aed05e7fc20e5da0882050ab9ec464395"
+    },
+    {
+      "name": "libgumbo-3.dll",
+      "bytes": 387636,
+      "sha256": "9f87aaf5ec325fb0595c26c9feb8a82cbb31e06b6fb7ac7a1dbe5386f418e0b1"
+    },
+    {
+      "name": "libharfbuzz-0.dll",
+      "bytes": 1547589,
+      "sha256": "0664a1a918a60349668b88635f1024281c611d4488ae4fadebaea1fb6dc35b66"
+    },
+    {
+      "name": "libiconv-2.dll",
+      "bytes": 1143148,
+      "sha256": "7a282a854e01be726c6cccfe46f548c716aa45b3014818468253aaa4efbcd067"
+    },
+    {
+      "name": "libIex-3_4.dll",
+      "bytes": 369512,
+      "sha256": "c28fd99e4fd1d1ef42aed26a18e24737531af3b348dcce0c741e2389fce8f142"
+    },
+    {
+      "name": "libIlmThread-3_4.dll",
+      "bytes": 40863,
+      "sha256": "8fe6531408445922eb6fe74c053d28f3892e567a91df7bb13e1c3c986da308fa"
+    },
+    {
+      "name": "libImath-3_2.dll",
+      "bytes": 338079,
+      "sha256": "3d2f47da85ee89477731c72bddb449295c794c36a4a830ba44f3d71bca66fc9f"
+    },
+    {
+      "name": "libintl-8.dll",
+      "bytes": 298731,
+      "sha256": "0537c3dd2378218508ebe3cc416d72a99ee2d24ae1c5525e23458f32544ef861"
+    },
+    {
+      "name": "libjbig-0.dll",
+      "bytes": 62083,
+      "sha256": "275a827ba6839d47cfdbe059db1b1b403a92ff26e2b76a29362915487868bef2"
+    },
+    {
+      "name": "libjbig2dec-0.dll",
+      "bytes": 179493,
+      "sha256": "5ed1587cc81698d37fa3e20a3761184aa50f7c32a9983394a00924b3a54fb9d6"
+    },
+    {
+      "name": "libjpeg-8.dll",
+      "bytes": 930592,
+      "sha256": "3d3a35baa905c540ea3ce59b57e1b2632eabf145c9921c8382334e7425431924"
+    },
+    {
+      "name": "liblcms2-2.dll",
+      "bytes": 456345,
+      "sha256": "dc241cbdf2d295846ec564c1eb3c01639d43c0d72415a8758e65d71df31cc0ba"
+    },
+    {
+      "name": "libLerc.dll",
+      "bytes": 804777,
+      "sha256": "c129a59106023b93405d022d8b08e898b89b92c39b44796cf3cbc284f903b840"
+    },
+    {
+      "name": "liblzma-5.dll",
+      "bytes": 191836,
+      "sha256": "dc9edb9bd83b0371fe68d96cb3e70cd17b7a5aba958326a18f8210cb812432e9"
+    },
+    {
+      "name": "libmupdf.dll",
+      "bytes": 53319680,
+      "sha256": "6fa7ac0a9fef1247b1465d9775366a30b1053fb772f770966b9d62cfcfd74263"
+    },
+    {
+      "name": "libOpenEXR-3_4.dll",
+      "bytes": 1167088,
+      "sha256": "3a03d19a2fd6161e72e918369e8e888e7471170ff9f3bdfacdcede80e4738565"
+    },
+    {
+      "name": "libOpenEXRCore-3_4.dll",
+      "bytes": 459041,
+      "sha256": "26f1488f61dc7be7f52c0a91e0d1ead336d6a1e531d86333b3c24f56d41d7f56"
+    },
+    {
+      "name": "libopenjp2-7.dll",
+      "bytes": 519082,
+      "sha256": "123587086cb1a25d2a338fb9b7c1d6bda10bf9062625b4f08c6a92b3d9cafe47"
+    },
+    {
+      "name": "libopenjph-0.27.dll",
+      "bytes": 604221,
+      "sha256": "2ddd5016794122d360970deca070c540560af2fda942ff38b55c84852d311967"
+    },
+    {
+      "name": "libpango-1.0-0.dll",
+      "bytes": 424005,
+      "sha256": "1a839a1cac18e55ed51f4beb9afa235137f683b11641be9716490ee52726428a"
+    },
+    {
+      "name": "libpangocairo-1.0-0.dll",
+      "bytes": 75218,
+      "sha256": "eeda1d46baebe2964eaf28c85dbeb53d63a26d6400b0f3ca418e1441532e972f"
+    },
+    {
+      "name": "libpangoft2-1.0-0.dll",
+      "bytes": 110415,
+      "sha256": "4cb74382e624d867f95d2eaf3a021642aea878f1eb6448a65478215e7484611a"
+    },
+    {
+      "name": "libpangowin32-1.0-0.dll",
+      "bytes": 111413,
+      "sha256": "2b31fb7152d134fa08edd7e721a7cde1a24c38674f726f1a1d5eb3e76a35f6d5"
+    },
+    {
+      "name": "libpcre2-8-0.dll",
+      "bytes": 717955,
+      "sha256": "a499fb8a7eff453d6e4f0842576bc5171d40a1505d8f7f13fff6cee51b738a62"
+    },
+    {
+      "name": "libpixman-1-0.dll",
+      "bytes": 740378,
+      "sha256": "55ce45825eb8e825c635416171be4736147a6b0b690469f545d8c4ae8e85b4a3"
+    },
+    {
+      "name": "libpng16-16.dll",
+      "bytes": 264269,
+      "sha256": "3737838ee8d6b893df7bdabf7439775371a57dce7e17ee6b35586023c64bd9ab"
+    },
+    {
+      "name": "librsvg-2-2.dll",
+      "bytes": 11770176,
+      "sha256": "bb2f1278426262420e04366060c80c882a56fd3c1bfb6f0ccee839f52efa0188"
+    },
+    {
+      "name": "libsharpyuv-0.dll",
+      "bytes": 53757,
+      "sha256": "ab0c9f61dc69b6bcdff1011e215f8d5fd6e5096aba9be3386ab87f217fbbeffe"
+    },
+    {
+      "name": "libstdc++-6.dll",
+      "bytes": 2667040,
+      "sha256": "3529d11c422b2aaf0bbad7221bf62ba7b5a39f854e89a015bb58b6b55a677da1"
+    },
+    {
+      "name": "libthai-0.dll",
+      "bytes": 72294,
+      "sha256": "5d741974fdec19e0f6cddbcdb539428af0c7392740a056634714c2884157fdb9"
+    },
+    {
+      "name": "libtiff-6.dll",
+      "bytes": 611762,
+      "sha256": "3a72d25c439ed511a6dc9e20cac5ac49eaa5e040b22b5272006d825cb206baca"
+    },
+    {
+      "name": "libwebp-7.dll",
+      "bytes": 749724,
+      "sha256": "c6c21a10f8cfe13270832e64640b82709e1d87b956b5f15af435a6c25acd6bbf"
+    },
+    {
+      "name": "libwinpthread-1.dll",
+      "bytes": 64930,
+      "sha256": "f7d57886d46b8065f8a7951c5ec8fe52d97a0f55b165c3d0c733854119b5803f"
+    },
+    {
+      "name": "libxml2-16.dll",
+      "bytes": 1247830,
+      "sha256": "beb148bc5c12cdccf7a28767981c9c3da8b3f2d607f03a1a3458d128fd650089"
+    },
+    {
+      "name": "libzstd.dll",
+      "bytes": 1218273,
+      "sha256": "b95c223a9548a9ecf51377c962e0bc8f0c51eb0c6f67a296dbc885996f0dd40d"
+    },
+    {
+      "name": "retired-41be651bf4374cf8ab606a01cd80023c.exe",
+      "bytes": 729231,
+      "sha256": "4b8ae290160d66aaa0281877ff0cb1aafa6bfb4a310bc4e6052f052fc1523c6d"
+    },
+    {
+      "name": "viewer-vector-render.exe",
+      "bytes": 403996,
+      "sha256": "59519808c80a1b76c5e2af21a42b8221cf52f50bec2adddad8b7d8e02e23f22a"
+    },
+    {
+      "name": "viewer-vector-worker.exe",
+      "bytes": 735015,
+      "sha256": "44b63f5720027a9dcd9d65ef6135bfed1c60e3cf285d41b030e2c6b0b614ee1b"
+    },
+    {
+      "name": "zlib1.dll",
+      "bytes": 128488,
+      "sha256": "93e9243a44c29200eeacaf9658efe2558581770e4b11ca4b500e18e424a6e3b5"
+    }
+  ]
+}

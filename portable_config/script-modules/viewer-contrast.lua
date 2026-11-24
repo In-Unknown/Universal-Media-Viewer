@@ -6,8 +6,28 @@ local weights={}
 local function linear(v) v=v/255;return v<=.04045 and v/12.92 or ((v+.055)/1.055)^2.4 end
 local function luminance(b,g,r) return .2126*linear(r)+.7152*linear(g)+.0722*linear(b) end
 mp.observe_property('osd-dimensions','native',function(_,d) dim=d end)
-function M.sample(enabled,changed)
-    if not enabled or job or mp.get_time()-clock<.6 then return end
+local function accept(grid,changed)
+    local different=not samples
+    if samples then for i=0,191 do if math.abs((grid[i] or 0)-(samples[i] or 0))>.005 then different=true;break end end end
+    if not different then return end
+    samples=grid;M.until_time=mp.get_time()+.35
+    for _,weight in pairs(weights) do weight.time=mp.get_time() end
+    if changed then changed() end
+end
+local static_source
+function M.sample(enabled,changed,source_grid)
+    if not enabled then return end
+    if source_grid then
+        -- Audio already owns its static background pixels. Never ask the VO
+        -- for a synchronous GPU readback to rediscover the same luminance.
+        if source_grid~=static_source then
+            static_source=source_grid
+            if job then epoch=epoch+1;mp.abort_async_command(job);job=nil end
+            accept(source_grid,changed)
+        end
+        return
+    end
+    if job or mp.get_time()-clock<.6 then return end
     if mp.get_property_native('window-minimized',false) then return end
     local key=mp.get_property_native('pause',false) and tostring(mp.get_property_number('time-pos',0)) or nil
     if key and key==paused_key and samples then return end
@@ -24,12 +44,7 @@ function M.sample(enabled,changed)
             if r then grid[y*16+x]=luminance(b,g,r) end
         end end
         paused_key=key
-        local different=not samples
-        if samples then for i=0,191 do if math.abs((grid[i] or 0)-(samples[i] or 0))>.005 then different=true;break end end end
-        if not different then return end
-        samples=grid;M.until_time=mp.get_time()+.35
-        for _,weight in pairs(weights) do weight.time=mp.get_time() end
-        if changed then changed() end
+        accept(grid,changed)
     end)
 end
 function M.moving() return mp.get_time()<M.until_time end
@@ -55,7 +70,7 @@ function M.tags(x,y,size,color,backdrop_alpha)
     return string.format('{\\bord%g\\blur%g\\3c&H000000&\\3a&H%02X&}',size*.12,size*.42,math.floor(255*(1-old.value)))
 end
 mp.register_event('start-file',function()
-    epoch=epoch+1;samples=nil;weights={};paused_key=nil;M.until_time=0
+    epoch=epoch+1;samples=nil;static_source=nil;weights={};paused_key=nil;M.until_time=0
     if job then mp.abort_async_command(job);job=nil end
 end)
 return M

@@ -14,7 +14,10 @@ mp.observe_property('user-data/viewer/video-spectrum','native',function(_,b) bou
 mp.register_script_message('wheel',function(n) if active then spectrum.zoom(tonumber(n)>0 and -1 or 1,art.release_image) end end)
 mp.add_periodic_timer(1/30,function()
     if not active or not bounds or bounds.w<=0 or bounds.h<=0 or mp.get_property_native('window-minimized',false) then return end
-    spectrum.set({path=mp.get_property('path'),duration=mp.get_property_number('duration',0)},art.release_image)
+    local path=mp.get_property('path')
+    -- Mode/layout observers can lag the empty path between playlist entries.
+    if not path or path=='' then spectrum.stop();art.hide(45);header:remove();return end
+    spectrum.set({path=path,duration=mp.get_property_number('duration',0)},art.release_image)
     local pos=mp.get_property_number('time-pos',0)
     spectrum.ensure(pos,nil,art.release_image,bounds)
     local menu=mp.get_property_native('user-data/viewer/context-menu-open',false) and mp.get_property_native('user-data/viewer/context-menu-layout')

@@ -1,5 +1,49 @@
 # Windows media integration
 
+Neighbor comparison caching now retains up to three source sessions. Native
+media uses exact source blocks (48 MiB/source, 144 MiB aggregate) and three-second
+packet read-ahead; TIFF/EXR reuse decoded source readers and GPU page identities.
+No decoder/output conversion is bypassed. File handles are released between
+byte-cache misses and after tiled decoding, allowing original-file replacement.
+Rebuild `media-source.exe` and `viewer-image-worker-v4.exe` with their build scripts;
+reopen existing players to use the updated pool. See `../MEDIA-SOURCES.md` for
+budgets, invalidation, unsupported cases and reproducible tests.
+
+Content routing uses `media-signatures.conf`, shared by Lua and native readers.
+Renaming PNG to PSD/PSB/TIFF must not select a composite reader. Signatures only
+select a reader; actual stream decoding validates thumbnail eligibility. Unknown
+formats go through decoder probing. Local external analysis/thumbnail inputs
+use seekable, extension-free byte URLs because FFmpeg may otherwise select an
+image demuxer solely from a misleading filename, including MP3 with PNG artwork.
+
+After upgrading, `cover-worker.exe --repair-content-cache` retires obsolete
+validation/failure markers, keeping image files and notifying Shell. New success
+markers contain `content-routing-v2`; entries are reprobed on demand. Full
+`install-shell.ps1` runs this migration before rectangular image-icon repair.
+To repair missing PSD/PSB thumbnail registration independently, run
+`& ./install-shell.ps1 -ThumbnailExtensions psd,psb` in PowerShell. This requires
+the installed COM provider and backs up changes; default apps/UserChoice are
+unchanged. Restart existing players to load new scripts. Explorer may need a
+folder refresh to request a fresh thumbnail. `tests/content-routing.py` tests
+31 valid renamed files, invalid code/truncated files and the installed Windows
+thumbnail API. Native Windows providers for other extensions are not universally
+guaranteed to accept arbitrary filename/content mismatches.
+
+Large EXR/TIFF source storage uses RAM only for small pyramids (up to 512 MiB).
+`image-disk-store.h` stores larger images as exact 256x256 source/mip tiles under
+`../cache/image-tiles-v1`, with a 128 MiB CPU LRU and 32 GiB disk quota. Initial
+construction needs time and disk space; warm opens reuse finished caches. See
+`../MEDIA-SOURCES.md` for storage, precision, eviction and failure handling.
+
+`tests/image-disk-cache.py` builds and tests production storage in an isolated
+cache: bit-exact HALF/FLOAT RGB/RGBA mips, odd dimensions, cancellation, source
+failure, truncation, active-reader protection and quota eviction.
+`tests/image-cache-memory.py --source <image.exr> --output <report-directory>`
+limits its own worker to 512 MiB Windows commit and touches 40 distant regions.
+`tests/image-tile-large-interaction.py --source <image.exr> --output <report-directory>`
+checks actual presented pixels against independent source samples at 100% and
+12800%. A warm application cache does not imply cold OS disk caching.
+
 The supplied `A1-P0-SVG.zip` vectors are preserved in `../icons/`. Each is
 independently rasterized at 16, 20, 24, 32, 40, 48, 64, 96, 128, 192 and 256 px.
 ICO uses DIB entries below 256 px for Windows extraction compatibility and PNG
@@ -14,6 +58,19 @@ to invalidate that exact system image-list entry, then sends `SHCNE_UPDATEITEM`
 for the file and up to eight parent directories. UPDATEITEM alone did not refresh
 cached small icons in actual Explorer windows. Source edits change the hash.
 No media decoding or wait for decoding occurs inside an icon callback.
+
+Image content icons preserve rectangular image bounds and source alpha at all
+10 ICO sizes, including PSD/PSB. Only video/audio icons receive decorative
+rounding. Previously the universal 16%-radius mask cropped image corners when
+Explorer displayed the per-file ICO instead of a native thumbnail. PNG previews
+and the thumbnail provider never applied that mask.
+After upgrading `cover-worker.exe`, run `cover-worker.exe --repair-image-icons`
+(also run by `install-shell.ps1`). It rebuilds validated image ICOs from cached
+PNG previews, atomically replaces both ICO paths under the per-file worker lock,
+and notifies Shell to refresh image lists. It does not read original media,
+delete Windows thumbnail databases, or change default applications.
+`tests/image-icon-corners.py` verifies all ICO sizes, source transparency, PSD,
+PSB, PNG and TIFF generation, and repeatable legacy cache migration.
 
 Opening a successfully decoded local video now also runs
 `viewer-folder-preview.lua` -> `cover-worker --refresh-video-folders`.
@@ -46,7 +103,15 @@ Build (MinGW x64):
 ```
 ./build-shell.ps1
 ./build-association-guard.ps1
+./build-explorer-order.ps1
 ```
+
+`explorer-order.exe` is a read-only, short-lived COM client used when opening a
+directory playlist. It enumerates the matching Explorer view in its current
+visible order, including descending/date sorts. It has no registration or
+background service. The player bounds the query to 500 ms and falls back to
+Windows natural name sorting. Build it with `build-explorer-order.ps1`; its
+source and test-only Explorer driver are independent of the Shell thumbnail DLL.
 
 Run `python sync-formats.py` after changing mpv's configured extensions. Then run
 root `mpv-register.bat` (the single maintained repair entry). It repairs supported

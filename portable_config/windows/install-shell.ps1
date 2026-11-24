@@ -1,6 +1,6 @@
-param([switch]$Restore, [string[]]$RepairDefaultsFor=@(), [switch]$SmallIconsOnly)
+param([switch]$Restore, [string[]]$RepairDefaultsFor=@(), [switch]$SmallIconsOnly, [string[]]$ThumbnailExtensions=@())
 $ErrorActionPreference='Stop'
-if(!$Restore){
+if(!$Restore -and !$ThumbnailExtensions.Count){
     & (Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'ensure-media-tools.ps1')
     if($LASTEXITCODE -ne 0){throw 'Media dependency installation failed'}
 }
@@ -53,6 +53,26 @@ if($Restore){
 }
 $formats=Get-Content (Join-Path $PSScriptRoot 'media-formats.json') -Raw | ConvertFrom-Json
 $shellPolicy=Get-Content (Join-Path $PSScriptRoot 'shell-policy.json') -Raw | ConvertFrom-Json
+if($ThumbnailExtensions.Count){
+    # Repair selected missing thumbnail hooks using existing COM registration.
+    # Keep this independent of protected default-app choices and icon handlers.
+    $registered=[Microsoft.Win32.Registry]::ClassesRoot.OpenSubKey("CLSID\$($shellPolicy.thumbnailHandler)\InprocServer32")
+    if(!$registered){throw 'Install the thumbnail COM provider first'}
+    try{if($registered.GetValue('') -ne (Join-Path $PSScriptRoot $shellPolicy.thumbnailProviderPath)){throw 'Thumbnail provider belongs to another installation'}}finally{$registered.Dispose()}
+    foreach($extension in $ThumbnailExtensions){
+        $ext=$extension.TrimStart('.').ToLowerInvariant()
+        if($ext -notin @($formats.image)+@($formats.video)+@($formats.audio)){throw "Unsupported extension: $extension"}
+        $provider=if($ext -in $shellPolicy.nativeImageExtensions){$shellPolicy.nativeImageThumbnailHandler}else{$shellPolicy.thumbnailHandler}
+        if($ext -eq 'svg' -and (Test-Path (Join-Path $PSScriptRoot $shellPolicy.svgProviderPath))){$provider=$shellPolicy.svgThumbnailHandler}
+        foreach($base in @("Software\Classes\.$ext","Software\Classes\SystemFileAssociations\.$ext")){
+            Set-Value "$base\shellex\$($shellPolicy.thumbnailInterface)" '' $provider
+            Set-Value $base 'TypeOverlay' ''
+        }
+    }
+    [ShellRefresh]::SHChangeNotify(0x08000000,0,[IntPtr]::Zero,[IntPtr]::Zero)
+    Write-Output ('Updated thumbnail hooks: '+($ThumbnailExtensions -join ', '))
+    return
+}
 $iconClsid=$shellPolicy.iconHandler
 $iconDll=Join-Path $PSScriptRoot $shellPolicy.iconProviderPath
 if(!(Test-Path -LiteralPath $iconDll)){throw "Missing $iconDll"}
@@ -156,5 +176,9 @@ if($RepairDefaultsFor.Count){
     & (Join-Path $PSScriptRoot 'set-default-associations.ps1') -Extensions $RepairDefaultsFor
     if($LASTEXITCODE -ne 0){throw 'Default backend verification failed'}
 }
+& (Join-Path $PSScriptRoot 'cover-worker.exe') --repair-content-cache
+if($LASTEXITCODE){throw 'Content cache upgrade failed'}
+& (Join-Path $PSScriptRoot 'cover-worker.exe') --repair-image-icons
+if($LASTEXITCODE){throw 'Image icon cache upgrade failed'}
 [ShellRefresh]::SHChangeNotify(0x08000000,0,[IntPtr]::Zero,[IntPtr]::Zero)
 Write-Output ('Installed category icons and thumbnail providers for '+(@($formats.image).Count+@($formats.video).Count+@($formats.audio).Count)+' extensions. Registry backup: '+$statePath)

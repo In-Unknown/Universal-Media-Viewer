@@ -48,14 +48,88 @@ assert(g.GdiplusStartup(token,init,nil)==0,'GDI+ initialization failed')
 local M={stats={uploads={},removals={}}};local surfaces,images,visible={},{},{}
 local spectrum_labels=assert(loadfile(mp.find_config_file('script-modules/viewer-spectrum-labels.lua')))()
 local spectrum_sampling=assert(loadfile(mp.find_config_file('script-modules/viewer-spectrum-sampling.lua')))()
-local frame,obstacles,commands,atlas
-function M.begin_frame(blocks) frame={};obstacles=blocks;commands={} end
+local frame,obstacles,commands,atlas,transaction
+local pending_frames=0
+local viewport=assert(loadfile(mp.find_config_file('script-modules/viewer-viewport.lua')))()
+local scene=mp.create_osd_overlay('ass-events');scene.z=2100
+local layers,scene_dirty={},false
+local frame_width,frame_height
+local function compose_scene()
+    if not scene_dirty then return end
+    local ordered={}
+    for _,layer in pairs(layers) do
+        if layer.w~=frame_width or layer.h~=frame_height then return end
+        ordered[#ordered+1]=layer
+    end
+    if #ordered<4 then return end -- record, arm, UI and progress form one scene
+    table.sort(ordered,function(a,b)return a.z<b.z end)
+    local parts={};for _,layer in ipairs(ordered) do parts[#parts+1]=layer.data end
+    local data=table.concat(parts,'\n')
+    commands[#commands+1]={args={name='osd-overlay',id=scene.id,format='ass-events',
+        data=data,res_x=frame_width,res_y=frame_height,z=scene.z}}
+    scene_dirty=false
+end
+-- Visible slots change at row boundaries. Reuse the finished thumbnail pixels
+-- across slots, including badges/clips, rather than resampling every cover.
+local thumbnails,thumbnail_bytes,thumbnail_clock={},0,0
+local thumbnail_budget=8*1024*1024
+local function remember_thumbnail(key,s)
+    local size=s.w*s.h*4
+    if size>thumbnail_budget then return end
+    while thumbnail_bytes+size>thumbnail_budget do
+        local oldest,stamp
+        for k,v in pairs(thumbnails) do
+            if not stamp or v.stamp<stamp then oldest,stamp=k,v.stamp end
+        end
+        if not oldest then break end
+        thumbnail_bytes=thumbnail_bytes-thumbnails[oldest].size;thumbnails[oldest]=nil
+    end
+    local bytes=ffi.new('uint8_t[?]',size);ffi.copy(bytes,s.bytes,size)
+    thumbnails[key]={bytes=bytes,size=size,stamp=thumbnail_clock}
+    thumbnail_bytes=thumbnail_bytes+size
+end
+function M.ready() return pending_frames==0 end
+function M.begin_update(w,h) transaction=true;commands={};frame_width=w;frame_height=h end
+local function submit(async)
+    local list=commands or {};commands=nil
+    if not async then
+        for _,entry in ipairs(list) do mp.command_native(entry.args) end
+        return
+    end
+    if #list==0 then return end
+    -- libmpv consumes pointer-backed bitmaps on its playback thread. Keep an
+    -- immutable per-frame copy alive until every command has completed; never
+    -- let the next render mutate memory that a queued upload still references.
+    local packet={remaining=#list,buffers={}}
+    pending_frames=pending_frames+1
+    local function done()
+        packet.remaining=packet.remaining-1
+        if packet.remaining==0 then packet.buffers={};pending_frames=pending_frames-1 end
+    end
+    for _,entry in ipairs(list) do
+        if entry.surface then
+            local surface=entry.surface;local bytes=ffi.new('uint8_t[?]',surface.w*surface.h*4)
+            ffi.copy(bytes,surface.bytes,surface.w*surface.h*4)
+            packet.buffers[#packet.buffers+1]=bytes
+            entry.args[5]='&'..string.format('%.0f',tonumber(ffi.cast('uintptr_t',bytes)))
+        end
+        mp.command_native_async(entry.args,done)
+    end
+end
+function M.end_update()
+    if viewport.valid({w=frame_width,h=frame_height}) then compose_scene();submit(true)
+    else commands=nil;M.stale=true end
+    transaction=false
+end
+function M.overlay(layer)
+    layers[layer.id]={data=layer.data,w=layer.res_x,h=layer.res_y,z=layer.z}
+    scene_dirty=true
+end
+function M.begin_frame(blocks) frame={};obstacles=blocks;commands=commands or {} end
 function M.end_frame()
     for id in pairs(visible) do if not frame[id] then M.hide(id) end end
-    -- Submit all bitmap moves in one synchronous command. Waiting separately
-    -- for every thumbnail serializes the script against the playback thread.
-    if commands and #commands>0 then mp.command(table.concat(commands,';')) end
-    commands=nil
+    -- Queue the frame without serializing rendering behind each upload.
+    if not transaction then submit(false) end
     frame=nil
 end
 local function pointer() return ffi.new('void *[1]') end
@@ -85,14 +159,14 @@ local function show(id,s,x,y)
     end
     local address=string.format('%.0f',tonumber(ffi.cast('uintptr_t',s.bytes)))
     if commands then
-        commands[#commands+1]=string.format('overlay-add %d %d %d &%s 0 bgra %d %d %d',id,math.floor(x),math.floor(y),address,s.w,s.h,s.w*4)
+        commands[#commands+1]={surface=s,args={'overlay-add',id,math.floor(x),math.floor(y),'&'..address,0,'bgra',s.w,s.h,s.w*4}}
     else mp.commandv('overlay-add',id,math.floor(x),math.floor(y),'&'..address,0,'bgra',s.w,s.h,s.w*4) end
     visible[id]=true;if frame then frame[id]=true end
     M.stats.uploads[tostring(id)]=(M.stats.uploads[tostring(id)] or 0)+1
 end
 function M.hide(id)
     if visible[id] then
-        if commands then commands[#commands+1]='overlay-remove '..id else mp.commandv('overlay-remove',id) end
+        if commands then commands[#commands+1]={args={'overlay-remove',id}} else mp.commandv('overlay-remove',id) end
         visible[id]=nil;M.stats.removals[tostring(id)]=(M.stats.removals[tostring(id)] or 0)+1
     end
 end
@@ -100,23 +174,47 @@ function M.retain(id) if frame and visible[id] then frame[id]=true end end
 function M.begin_playlist(x,y,w,h)
     atlas={x=math.floor(x),y=math.floor(y),w=math.ceil(w),h=math.ceil(h),items={}}
 end
-function M.end_playlist()
+function M.end_playlist(edge)
     local group=atlas;atlas=nil;if not group then return end
+    if #group.items==0 then M.hide(49);return end
     local s=surface(49,group.w,group.h);local keys={}
     for _,item in ipairs(group.items) do
         keys[#keys+1]=item.surface.render_key or ''
         keys[#keys+1]=string.format('%.3f,%.3f',item.x,item.y)
     end
     local key=table.concat(keys,'|')
+    if edge then key=key..':'..tostring(edge.top)..':'..tostring(edge.bottom)..':'..edge.depth end
     if s.render_key~=key then
-        g.GdipResetWorldTransform(s.g);g.GdipResetClip(s.g);g.GdipGraphicsClear(s.g,0)
+        -- Playlist cells never overlap and their premultiplied pixels are
+        -- already scaled. Blit their rows directly; GDI+ was filtering and
+        -- compositing every thumbnail again on every scroll frame.
+        ffi.fill(s.bytes,s.w*s.h*4)
         for _,item in ipairs(group.items) do
-            local p=item.surface
-            g.GdipDrawImageRectRectI(s.g,p.bitmap,item.x,item.y,p.w,p.h,0,0,p.w,p.h,2,nil,nil,nil)
+            local p=item.surface;local x,y=math.modf(item.x),math.modf(item.y)
+            local left,top=math.max(0,-x),math.max(0,-y)
+            local right,bottom=math.min(p.w,s.w-x),math.min(p.h,s.h-y)
+            if right>left then for row=top,bottom-1 do
+                ffi.copy(s.bytes+((y+row)*s.w+x+left)*4,p.bytes+(row*p.w+left)*4,(right-left)*4)
+            end end
+        end
+        -- Native artwork sits above ASS. Carry the same overflow cue into its
+        -- pixels so covers cannot punch a bright hole through the edge shadow.
+        if edge then
+            local depth=math.min(edge.depth,s.h/4)
+            for y=0,s.h-1 do
+                local distance=math.min(edge.top and y+.5 or math.huge,edge.bottom and s.h-y-.5 or math.huge)
+                if distance<depth then
+                    local t=1-distance/depth;local factor=1-.18*t*t*(3-2*t)
+                    for x=0,s.w-1 do local at=(y*s.w+x)*4
+                        for c=0,2 do s.bytes[at+c]=math.floor(s.bytes[at+c]*factor+.5) end
+                    end
+                end
+            end
         end
         s.render_key=key
     end
-    show(49,s,group.x,group.y)
+    if s.submitted_key==key and s.screen_x==group.x and s.screen_y==group.y and visible[49] then M.retain(49);return end
+    show(49,s,group.x,group.y);s.submitted_key=key;s.screen_x=group.x;s.screen_y=group.y
 end
 function M.progress(w,base,thickness,fraction,accent,scale,interactive,pressed)
     local height=math.ceil(16*scale);local y=math.floor(base-height/2)
@@ -127,29 +225,43 @@ function M.progress(w,base,thickness,fraction,accent,scale,interactive,pressed)
     if s.render_key==key then if not visible[46] then show(46,s,0,y) elseif frame then frame[46]=true end;return end
     ffi.fill(s.bytes,s.w*s.h*4)
     local top=base-thickness/2;local bottom=base+thickness/2
+    local scanlines={}
     for yy=0,s.h-1 do
         local py=y+yy;local coverage=math.max(0,math.min(py+1,bottom)-math.max(py,top))
-        for xx=0,s.w-1 do
-            local k=(yy*s.w+xx)*4
-            if coverage>0 then
-                local completed=math.max(0,math.min(1,fill-xx))
-                local t=fill>0 and math.min(1,(xx+.5)/fill) or 0
-                for c=0,2 do
-                    local v=accent[3-c]
-                    local color=v*.20*(1-completed)+(v*(.42+.58*t)+8)*completed
-                    s.bytes[k+c]=math.floor(color*coverage+.5)
+        local row=yy*s.w*4
+        if coverage>0 then
+            local previous=scanlines[coverage]
+            if previous then ffi.copy(s.bytes+row,s.bytes+previous,s.w*4)
+            else
+                for xx=0,s.w-1 do
+                    local k=row+xx*4
+                    local completed=math.max(0,math.min(1,fill-xx))
+                    local t=fill>0 and math.min(1,(xx+.5)/fill) or 0
+                    for c=0,2 do
+                        local v=accent[3-c]
+                        local color=v*.20*(1-completed)+(v*(.42+.58*t)+8)*completed
+                        s.bytes[k+c]=math.floor(color*coverage+.5)
+                    end
+                    s.bytes[k+3]=math.floor(255*coverage+.5)
                 end
-                s.bytes[k+3]=math.floor(255*coverage+.5)
-            end
-            if radius>0 and math.abs(xx-fill)<radius+1 then
-                local d=math.sqrt((xx+.5-fill)^2+(py+.5-base)^2)
-                local a=math.max(0,math.min(1,radius+.5-d))
-                if a>0 then
-                    for c=0,2 do s.bytes[k+c]=math.floor(255*a+s.bytes[k+c]*(1-a)+.5) end
-                    s.bytes[k+3]=math.floor(255*a+s.bytes[k+3]*(1-a)+.5)
-                end
+                scanlines[coverage]=row
             end
         end
+    end
+    -- The track has only a few distinct coverage rows. Copy those first, then
+    -- composite the small thumb locally, preserving every original pixel.
+    if radius>0 then
+        local left=math.max(0,math.floor(fill-radius-1))
+        local right=math.min(s.w-1,math.ceil(fill+radius+1))
+        for yy=0,s.h-1 do for xx=left,right do
+            local py=y+yy;local k=(yy*s.w+xx)*4
+            local d=math.sqrt((xx+.5-fill)^2+(py+.5-base)^2)
+            local a=math.max(0,math.min(1,radius+.5-d))
+            if a>0 then
+                for c=0,2 do s.bytes[k+c]=math.floor(255*a+s.bytes[k+c]*(1-a)+.5) end
+                s.bytes[k+3]=math.floor(255*a+s.bytes[k+3]*(1-a)+.5)
+            end
+        end end
     end
     for _,b in ipairs(obstacles or {}) do
         local l,r=math.max(0,math.floor(b.x)),math.min(s.w,math.ceil(b.x+b.w))
@@ -302,6 +414,9 @@ local function exclude_round(ctx,b,x,y)
     g.GdipClosePathFigure(p[0]);g.GdipSetClipPath(ctx,p[0],4);g.GdipDeletePath(p[0])
 end
 function M.draw(id,path,x,y,w,h,angle,circle,right,exclude,clip,badge)
+    -- The playlist atlas already clips at its viewport. Clipping each source
+    -- thumbnail too would resample the 768px cover on every fractional scroll.
+    if atlas and id>=51 and id<80 then clip=nil end
     local im=M.image(path);if not im then M.hide(id);return false end
     local s=surface(id,w,h);local ctx=s.g
     -- Translation does not change pixels. Cache clips in local coordinates so
@@ -323,6 +438,15 @@ function M.draw(id,path,x,y,w,h,angle,circle,right,exclude,clip,badge)
             show(id,s,x,y);s.screen_x=math.floor(x);s.screen_y=math.floor(y)
         elseif frame then frame[id]=true end
         return true
+    end
+    local thumbnail=atlas and id>=51 and id<80
+    if thumbnail then
+        thumbnail_clock=thumbnail_clock+1
+        local cached=thumbnails[key]
+        if cached then
+            cached.stamp=thumbnail_clock;ffi.copy(s.bytes,cached.bytes,cached.size)
+            s.render_key=key;show(id,s,x,y);return true
+        end
     end
     g.GdipResetWorldTransform(ctx);g.GdipResetClip(ctx);g.GdipGraphicsClear(ctx,0)
     if circle then
@@ -359,9 +483,12 @@ function M.draw(id,path,x,y,w,h,angle,circle,right,exclude,clip,badge)
         end
         g.GdipDeleteBrush(b[0])
     end
+    if thumbnail then remember_thumbnail(key,s) end
     s.render_key=key;show(id,s,x,y);s.screen_x=math.floor(x);s.screen_y=math.floor(y);return true
 end
 function M.clear()
+    scene:remove();layers={};scene_dirty=false
+    thumbnails={};thumbnail_bytes=0;thumbnail_clock=0
     for id,s in pairs(surfaces) do M.hide(id);release(s) end;surfaces={}
     for _,im in pairs(images) do
         if im.rotation_source then g.GdipDisposeImage(im.rotation_source) end

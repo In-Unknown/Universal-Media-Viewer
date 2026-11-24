@@ -85,17 +85,26 @@ function M.cursor(kind)
     -- Let mpv's window thread update its own cursor via DefWindowProc.
     u.PostMessageW(w,0x20,ffi.cast('uintptr_t',w),0x02000001)
 end
+function M.display_scale()
+    local w=hwnd()
+    return tonumber(w and u.GetDpiForWindow(w) or u.GetDpiForSystem())/96
+end
 function M.prepare_image_window(width,height)
+    if not width or not height or width<=0 or height<=0 then return end
     if mp.get_property_native('user-data/viewer/window-fitted',false) then return end
+    if mp.get_property('geometry','')~='' then
+        mp.set_property_native('user-data/viewer/window-fitted',true)
+        return
+    end
     if mp.get_property_native('fullscreen') or mp.get_property_native('window-maximized') then return end
     local point=ffi.new('VIEW_POINT');u.GetCursorPos(point)
     local mon=ffi.new('VIEW_MONITOR');mon.cbSize=ffi.sizeof(mon)
     if u.GetMonitorInfoW(u.MonitorFromPoint(point,2),mon)==0 then return end
     local w=hwnd();local dpi=w and u.GetDpiForWindow(w) or u.GetDpiForSystem()
     local chrome=math.floor(84*tonumber(dpi)/96+.5)
-    local aspect=width/height;local cropped=aspect>16/9 or aspect<9/16
-    aspect=math.max(9/16,math.min(16/9,aspect))
-    local preferred=cropped and (width/height>16/9 and height or width/aspect) or math.huge
+    local aspect=width/height;local cropped=aspect>20/9 or aspect<9/20
+    aspect=math.max(9/20,math.min(20/9,aspect))
+    local preferred=cropped and (width/height>20/9 and height or width/aspect) or math.huge
     local area=cropped and mon.rcMonitor or mon.rcWork
     local maxw=(area.right-area.left)*(cropped and .70 or .88)
     local maxh=(area.bottom-area.top)*(cropped and .80 or .88)-chrome
@@ -104,6 +113,7 @@ function M.prepare_image_window(width,height)
     -- Set the creation size before VO exists, never size from the square packet.
     mp.set_property('geometry',string.format('%dx%d',ww,hh))
     mp.set_property_native('user-data/viewer/window-fitted',true)
+    return {w=ww,h=hh,par=1}
 end
 function M.fit(aspect,chrome,preferred_height,max_width_ratio,max_height_ratio)
     local w=hwnd()

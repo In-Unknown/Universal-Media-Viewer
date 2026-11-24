@@ -30,6 +30,17 @@ local ok,err=xpcall(function()
     assert(d>=e and e>f and f<10,'Dark backdrop shadow must ease out')
     paused=true;now=3.1;sample();local count=callbacks;now=4;sample();assert(callbacks==count)
     print('PASS adaptive shadow easing, unchanged frame reuse, paused sampling')
+    local grid={};for i=0,191 do grid[i]=1 end
+    local before=callbacks
+    for _=1,30 do
+        now=now+1;contrast.sample(true,function() callbacks=callbacks+1 end,grid)
+        assert(not pending,'Static audio background requested a screenshot')
+    end
+    assert(callbacks==before+1,'Static grid repeatedly invalidated contrast')
+    local dark={};for i=0,191 do dark[i]=0 end
+    contrast.sample(true,function() callbacks=callbacks+1 end,dark)
+    assert(callbacks==before+2 and not pending,'New audio theme was not adopted')
+    print('PASS static audio contrast without GPU readback, track replacement')
 end,debug.traceback)
 _G.mp=real
 if not ok then real.msg.error(err) end

@@ -33,9 +33,11 @@ tagged.write_bytes(jpeg[:2] + b'\xff\xe2' + (len(segment)+2).to_bytes(2, 'big') 
 alpha = out / 'alpha.png'
 fixture.putalpha(128)
 fixture.save(alpha)
+alpha_tagged = out / 'alpha-p3.png'
+fixture.save(alpha_tagged, icc_profile=icc)
 
 refs = []
-for path in (plain, tagged, alpha):
+for path in (plain, tagged, alpha, alpha_tagged):
     with Player(out / path.stem, isolate_input=True, geometry='640x480+20+20', extra_args=[
             '--load-scripts=no', '--script=' + str(Path(__file__).with_name('image-zoom-probe.lua')),
             '--gpu-api=' + args.gpu_api, '--target-trc=srgb', '--target-prim=bt.709',

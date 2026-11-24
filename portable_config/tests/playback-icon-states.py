@@ -16,7 +16,7 @@ with Player(out) as p:
     b=bounds['file_loop'];neighbor=bounds['screenshot']
     x,y=round((b['x1']+b['x2'])/2),round((b['y1']+b['y2'])/2)
     assert abs(y-(neighbor['y1']+neighbor['y2'])/2)<=1
-    for mode in ['shuffle','single','stop','list']:
+    for mode in ['list','shuffle','single','stop']:
         assert p.prop('user-data/viewer/playback-mode')==mode
         for state in ['normal','hover','held']:
             # Stay inside OSC's input area so leaving the icon is delivered even
@@ -38,7 +38,7 @@ with Player(out) as p:
             report.append({'mode':mode,'state':state,'bounds':b})
         p.cmd('keyup','MBTN_LEFT')
         time.sleep(.15)
-    assert p.prop('user-data/viewer/playback-mode')=='shuffle'
+    assert p.prop('user-data/viewer/playback-mode')=='list'
     assert 'Lua error' not in (out/'player.log').read_text(encoding='utf-8',errors='replace')
 w,h=shots[0].size
 sheet=Image.new('RGB',(w*3,h*4))

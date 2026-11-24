@@ -36,7 +36,7 @@ static bool read(const fs::path& source,Overview& p){
     for(auto v:data)if(!std::isfinite(v.r)||!std::isfinite(v.g)||!std::isfinite(v.b)||!std::isfinite(v.a))return false;
     p.pixels=std::move(data);p.exact=header[4]==1;return true;
 }
-// Atomic publication and a small disk budget; no multi-gigabyte disk pyramid.
+// Atomic publication and a small overview budget, separate from exact tiles.
 static void write(const fs::path& source,const Overview& p,const std::string& identity){
     require(key(source)==identity,"Source changed while decoding preview");
     auto target=location(source);fs::create_directories(target.parent_path());

@@ -24,6 +24,7 @@ with Player(out/'player',isolate_input=True,geometry='1100x800+20+20',extra_args
         '--target-trc=srgb',str(args.source)]) as p:
     p.wait(lambda:(p.prop('user-data/viewer/image-stream-status') or {}).get('phase')=='viewport',90)
     info=p.prop('user-data/viewer/image-stream');report['info']=info
+    report['initial_status']=p.prop('user-data/viewer/image-stream-status')
     report['first_worker_viewport_ms']=(time.perf_counter()-start)*1000
     hwnd=p.wait(lambda:window(p.proc.pid));time.sleep(.3)
     d=p.prop('osd-dimensions');cw=d['w'];top=round(d['h']*p.prop('video-margin-ratio-top'))

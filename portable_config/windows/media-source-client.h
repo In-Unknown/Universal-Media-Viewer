@@ -8,9 +8,10 @@
 #include <filesystem>
 #include "viewer-paths.h"
 #include "media-source-registry.h"
+#include "media-content.h"
 namespace media_source {
 inline std::string declaredKind(const std::wstring& directory,const std::wstring& path){
-    try {auto entries=registry(directory);auto it=entries.find(extension(path));return it==entries.end()?"":it->second.kind;}
+    try {auto entries=registry(directory);auto it=entries.find(media_content::probe(directory,path).format);return it==entries.end()?"":it->second.kind;}
     catch(...) {return "";}
 }
 inline std::wstring commandQuote(const std::wstring& s){std::wstring out=L"\"";unsigned n=0;for(auto c:s){if(c==L'\\'){++n;continue;}out.append(n*(c==L'"'?2:1),L'\\');n=0;if(c==L'"')out+=L'\\';out+=c;}out.append(n*2,L'\\');return out+L"\"";}
@@ -24,7 +25,8 @@ class Input {
     std::wstring value;
 public:
     Input(const std::wstring& directory,const std::wstring& source):value(source){
-        if(!adapted(directory,source))return;
+        // Even native media uses an extension-free, seekable byte URL for
+        // external analysis: FFmpeg can otherwise force image2 from the suffix.
         value.clear();
         auto temp=viewer_paths::ensure(std::filesystem::path(directory).parent_path()/L"cache/runtime");
         wchar_t name[MAX_PATH];if(temp.empty()||!GetTempFileNameW(temp.c_str(),L"mvs",0,name))return;

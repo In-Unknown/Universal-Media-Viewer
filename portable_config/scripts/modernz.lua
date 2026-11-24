@@ -3486,12 +3486,12 @@ local function osc_init()
 
     --shuffle
     ne = new_element("shuffle", "button")
-    ne.content = function() return state.shuffled and icons.shuffle_on or icons.shuffle_off end
-    ne.tooltipF = function() return state.shuffled and locale.shuffle or locale.unshuffle end
+    ne.content = function() return mp.get_property('user-data/viewer/playback-mode')=='shuffle' and icons.shuffle_on or icons.shuffle_off end
+    ne.tooltipF = function() return mp.get_property('user-data/viewer/playback-mode')=='shuffle' and locale.shuffle or locale.unshuffle end
     ne.eventresponder["mbtn_left_up"] = function()
-        mp.commandv("script-message-to", "viewer_feedback", "toast", state.shuffled and "已关闭随机播放" or "已开启随机播放")
-        state.shuffled = not state.shuffled
-        mp.command("playlist-" .. (state.shuffled and "shuffle" or "unshuffle"))
+        local shuffled=mp.get_property('user-data/viewer/playback-mode')=='shuffle'
+        mp.commandv("script-message-to", "viewer_feedback", "toast", shuffled and "已关闭随机播放" or "已开启随机播放")
+        mp.commandv('script-message-to','viewer_playback','shuffle','toggle')
     end
 
     --speed

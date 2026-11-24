@@ -15,6 +15,9 @@
 local msg = require "mp.msg"
 local utils = require "mp.utils"
 local assdraw = require "mp.assdraw"
+local viewport=assert(loadfile(mp.find_config_file('script-modules/viewer-viewport.lua')))()
+local command_help=assert(loadfile(mp.find_config_file('script-modules/viewer-command-help.lua')))()
+local language=assert(loadfile(mp.find_config_file("script-modules/viewer-console-language.lua")))()
 
 local function detect_platform()
     local platform = mp.get_property_native("platform")
@@ -115,6 +118,11 @@ local matches = {}
 local matches_query = { needle = "" }
 local focused_match = 1
 local first_match_to_print = 1
+local scrolling = {motion=assert(loadfile(mp.find_config_file('script-modules/viewer-motion.lua')))()}
+scrolling.vertical=scrolling.motion.new()
+scrolling.horizontal=scrolling.motion.new()
+scrolling.first=1
+scrolling.fraction=0
 local default_item
 local item_positions = {}
 local max_item_width = 0
@@ -324,6 +332,25 @@ local function get_scaled_osd_dimensions()
     return osd_width / scale, osd_height / scale
 end
 
+-- Command input stays inside the media canvas, independent of OSC margins.
+local function command_viewport()
+    local _,h=get_scaled_osd_dimensions()
+    local top,bottom=h*global_margins.t,h*(1-global_margins.b)
+    local mode=mp.get_property_native('user-data/viewer/mode')
+    if input_caller=='commands' then
+        if mode=='image' then
+            top=h*mp.get_property_number('video-margin-ratio-top',0)
+            bottom=h*(1-mp.get_property_number('video-margin-ratio-bottom',0))
+        elseif mode=='audio' then
+            local audio=mp.get_property_native('user-data/viewer/audio-layout',{})
+            local scale=scale_factor()
+            top=(audio.content_top or 0)/scale
+            bottom=(audio.content_bottom or osd_height)/scale
+        end
+    end
+    return top,math.max(top,bottom),mode
+end
+
 local function get_line_height()
     if selectable_items then
         return opts.font_size * (1 + opts.gap)
@@ -354,8 +381,8 @@ local function calculate_max_lines()
                select(2, mp.get_property("term-status-msg"):gsub("\\n", ""))
     end
 
-    local available = math.floor((select(2, get_scaled_osd_dimensions())
-                       * (1 - global_margins.t - global_margins.b)
+    local view_top,view_bottom=command_viewport()
+    local available = math.floor((view_bottom-view_top
                        - get_margin_y() - (selectable_items and opts.padding * 2 or 0))
                       / get_line_height()
                       -- Subtract 1 for the input line and 0.5 for the empty
@@ -626,9 +653,9 @@ local function get_matches_to_print(terminal)
     local highlight = terminal and terminal_styles.matched_position or
                      "{\\1c&H" .. color_option_to_ass(opts.match_color) .. "}"
 
-    if focused_match < first_match_to_print then
+    if not scrolling.wheel and focused_match < first_match_to_print then
         first_match_to_print = focused_match
-    elseif focused_match > first_match_to_print + max_lines - 1 then
+    elseif not scrolling.wheel and focused_match > first_match_to_print + max_lines - 1 then
         first_match_to_print = focused_match - max_lines + 1
     end
 
@@ -640,7 +667,17 @@ local function get_matches_to_print(terminal)
         first_match_to_print = last_match_to_print - math.min(max_lines, #matches) + 1
     end
 
-    for i = first_match_to_print, last_match_to_print do
+    local first=first_match_to_print
+    scrolling.fraction=0
+    if not terminal and not searching_history then
+        scrolling.vertical:limit(0,math.max(0,#matches-max_lines))
+        if not scrolling.wheel then scrolling.vertical:reset(first_match_to_print-1) end
+        first=math.floor(scrolling.vertical.value)+1
+        scrolling.fraction=scrolling.vertical.value-(first-1)
+        last_match_to_print=math.min(#matches,first+max_lines-1+(scrolling.fraction>0 and 1 or 0))
+    end
+    scrolling.first=first
+    for i = first, last_match_to_print do
         local item = ""
         local end_highlight = terminal and terminal_styles.match_end or "{\\1c}"
         local text = selectable_items[matches[i]]
@@ -722,7 +759,7 @@ local function update_overlay(data, res_x, res_y, z)
     overlay.res_x = res_x
     overlay.res_y = res_y
     overlay.z = z
-    overlay:update()
+    viewport.publish(overlay)
 end
 
 local function print_to_terminal()
@@ -809,6 +846,7 @@ render = function()
     -- Clear the OSD after closing the console
     if not open then
         update_overlay("", 0, 0, 0)
+        mp.set_property_native("user-data/viewer/console-layout",{})
         return
     end
 
@@ -817,6 +855,7 @@ render = function()
     local line_height = get_line_height()
     local item_height = get_item_height()
     local max_lines = calculate_max_lines()
+    local view_top,view_bottom,view_mode=command_viewport()
 
     local x, y, alignment, clipping_coordinates
     if selectable_items and not searching_history then
@@ -828,11 +867,11 @@ render = function()
         clipping_coordinates = x .. ",0," .. x + max_item_width .. "," .. osd_h
     else
         x = get_margin_x()
-        y = osd_h * (1 - global_margins.b) - get_margin_y()
+        y = view_bottom - get_margin_y()
         alignment = 1
         -- Avoid drawing below topbar OSC when there are wrapped lines.
-        local coordinate_top = math.floor(global_margins.t * osd_h + 0.5)
-        clipping_coordinates = "0," .. coordinate_top .. "," .. osd_w .. "," .. osd_h
+        local coordinate_top = math.floor(view_top + 0.5)
+        clipping_coordinates = "0," .. coordinate_top .. "," .. osd_w .. "," .. view_bottom
     end
 
     if bounded_playlist() then
@@ -841,13 +880,31 @@ render = function()
             x=(x-opts.padding)*scale, y=(y-opts.padding)*scale,
             w=(max_item_width+2*opts.padding)*scale,
             h=(math.min(#matches,max_lines)*item_height+1.5*line_height+2*opts.padding)*scale,
-            rows=math.min(#matches,max_lines), first=first_match_to_print,
+            rows=math.min(#matches,max_lines), first=scrolling.vertical.value+1, target_first=first_match_to_print,
             row=item_height*scale, header=1.5*line_height*scale+opts.padding*scale,
             font=(opts.font_size*16/26)*scale, header_font=opts.font_size*scale,
-            fade_top=first_match_to_print>1, fade_bottom=first_match_to_print+max_lines-1<#matches,
+            fade_top=scrolling.vertical.value>0, fade_bottom=scrolling.vertical.value+max_lines<#matches-.001,
             horizontal=horizontal_offset*scale, query=line, matches=#matches,
         })
     end
+    local command_audio=input_caller=='commands' and view_mode=='audio'
+    local gradient_top
+    if command_audio then
+        local height=math.min(view_bottom-view_top,math.max(6*line_height,(view_bottom-view_top)*.45))
+        gradient_top=view_bottom-height
+        -- Bottom is dark; the upper edge reaches fully transparent. The footer
+        -- is outside this drawing and the same canvas clip used by the text.
+        for i=0,127 do
+            local alpha=math.floor(255-210*(i/127)^1.4+.5)
+            ass:new_event();ass:pos(0,0);ass:an(7)
+            ass:append(string.format('{\\bord0\\shad0\\1c&H000000&\\1a&H%02X&}',alpha))
+            ass:draw_start();ass:rect_cw(0,gradient_top+height*i/128,osd_w,gradient_top+height*(i+1)/128);ass:draw_stop()
+        end
+    end
+    local scale=scale_factor()
+    mp.set_property_native('user-data/viewer/console-layout',{top=view_top*scale,bottom=view_bottom*scale,
+        input_y=y*scale,mode=view_mode,z=command_audio and 6000 or (selectable_items and 2000 or 0),
+        gradient_top=gradient_top and gradient_top*scale or nil})
     local font = get_font()
     -- Use the same blur value as the rest of the OSD. 288 is the OSD's
     -- PlayResY.
@@ -890,6 +947,7 @@ render = function()
     end
 
     local completion_ass = ""
+    local structured_rows
     if completion_buffer[1] and not selectable_items then
         -- Estimate how many characters fit in one line
         -- Even with bottom-left anchoring,
@@ -901,11 +959,21 @@ render = function()
             (osd_w - x - mp.get_property_native("osd-margin-x") * 2)
             / opts.font_size * get_font_hw_ratio())
 
-        local completions, rows = format_grid(completion_buffer, width_max, max_lines)
-        max_lines = max_lines - rows
-        completion_ass = style .. styles.completion ..
-                         (dim_completions and styles.inactive or "") ..
-                         completions .. "\\N"
+        local rows
+        if input_caller=='commands' and command_help.context(line:sub(1,(completion_pos or 1)-1)) then
+            rows=command_help.draw(ass,completion_buffer,x,y,osd_w-x-get_margin_x(),max_lines,
+                line_height,style,selected_completion_index,should_highlight_completion,get_selected_ass,
+                ass_escape,view_top,view_bottom)
+        end
+        if rows then
+            structured_rows=rows;completion_ass=""
+        else
+            local completions
+            completions,rows=format_grid(completion_buffer,width_max,max_lines)
+            completion_ass=style..styles.completion..(dim_completions and styles.inactive or "")..completions.."\\N"
+            mp.set_property_native('user-data/viewer/command-completions',{})
+        end
+        max_lines=max_lines-rows
     end
 
     -- Background
@@ -939,22 +1007,27 @@ render = function()
 
     local items = get_matches_to_print()
     item_positions = {}
+    local list_top=y+1.5*line_height
+    local list_bottom=list_top+math.min(#matches,max_lines)*item_height
+    local list_clip=selectable_items and not searching_history and
+        string.format("{\\clip(%g,%g,%g,%g)}",x-opts.padding,list_top,x+max_item_width+opts.padding,list_bottom) or ''
     for i, item in ipairs(items) do
         local item_y = alignment == 7
-            and y + 1.5 * line_height + (i-.5) * item_height
+            and y + 1.5 * line_height + (i-.5-scrolling.fraction) * item_height
             or y - (1.5 + #items - i) * line_height
 
-        if (first_match_to_print - 1 + i == focused_match or
-            matches[first_match_to_print - 1 + i] == default_item)
+        if (scrolling.first - 1 + i == focused_match or
+            matches[scrolling.first - 1 + i] == default_item)
            and (not searching_history or border_style == "background-box") then
             ass:new_event()
             ass:an(4)
             ass:pos(x, item_y)
             ass:append("{\\blur0\\bord0\\4aH&ff&\\1c&H" ..
                        color_option_to_ass(opts.focused_back_color) .. "&}")
-            if first_match_to_print - 1 + i ~= focused_match then
+            if scrolling.first - 1 + i ~= focused_match then
                 ass:append("{\\1aH&cc&}")
             end
+            ass:append(list_clip)
             ass:draw_start()
             ass:rect_cw(-opts.padding, 0, max_item_width + opts.padding, item_height)
             ass:draw_stop()
@@ -963,19 +1036,21 @@ render = function()
         ass:new_event()
         ass:an(4)
         ass:pos(x - horizontal_offset, item_y)
-        ass:append(style .. (bounded_playlist() and "{\\fs" .. (opts.font_size*16/26) .. "}" or "") .. item)
+        ass:append(style .. (bounded_playlist() and "{\\fs" .. (opts.font_size*16/26) .. "}" or "") .. "{\\an4}" .. list_clip .. item)
 
         item_positions[#item_positions + 1] =
-            { item_y - item_height / 2, item_y + item_height / 2 }
+            { alignment==7 and math.max(list_top,item_y-item_height/2) or item_y-item_height/2,
+              alignment==7 and math.min(list_bottom,item_y+item_height/2) or item_y+item_height/2,scrolling.first-1+i }
     end
 
     -- Fade only the edges with off-screen entries; retain the original menu.
-    if bounded_playlist() and #matches > max_lines then
+    if selectable_items and not searching_history and #matches > max_lines then
         local list_top = y + 1.5*line_height
-        local list_bottom = list_top + #items*item_height
+        local list_bottom = list_top + math.min(#matches,max_lines)*item_height
         local depth = item_height*.38
         for edge=1,2 do
-            local hidden = edge==1 and first_match_to_print>1 or edge==2 and first_match_to_print+#items-1<#matches
+            local position=scrolling.first-1+scrolling.fraction
+            local hidden = edge==1 and position>0 or edge==2 and position+max_lines<#matches-.001
             if hidden then
                 for j=0,19 do
                     local py = edge==1 and list_top+j*depth/20 or list_bottom-(j+1)*depth/20
@@ -1023,10 +1098,14 @@ render = function()
         end
     end
 
+    if structured_rows and log_ass~='' then
+        ass:new_event();ass:an(1);ass:pos(x,y-(structured_rows+1)*line_height)
+        ass:append(log_ass)
+    end
     ass:new_event()
     ass:an(alignment)
     ass:pos(x, y)
-    if not selectable_items then
+    if not selectable_items and not structured_rows then
         ass:append(log_ass .. "\\N" .. completion_ass)
     end
     ass:append(style .. ass_escape(prompt) .. " " .. before_cur)
@@ -1043,9 +1122,20 @@ render = function()
     ass:append(style .. "{\\alpha&HFF&}" .. after_cur)
 
     -- z with selectable_items needs to be greater than the OSC's.
-    update_overlay(ass.text, osd_w, osd_h, selectable_items and 2000 or 0)
+    update_overlay(ass.text, osd_w, osd_h, command_audio and 6000 or (selectable_items and 2000 or 0))
 end
 
+scrolling.loop=scrolling.motion.loop(function(now)
+    if not open then return false end
+    local changed=scrolling.vertical:update(now)
+    if scrolling.horizontal:update(now) then horizontal_offset=scrolling.horizontal.value;changed=true end
+    if scrolling.wheel and not scrolling.vertical:moving() then
+        focused_match=math.max(first_match_to_print,math.min(focused_match,first_match_to_print+calculate_max_lines()-1))
+    end
+    if changed then render() end
+    if not scrolling.vertical:moving() then scrolling.wheel=false end
+    return scrolling.vertical:moving() or scrolling.horizontal:moving()
+end)
 local update_timer = nil
 update_timer = mp.add_periodic_timer(0.05, function()
     if pending_update then
@@ -1175,6 +1265,8 @@ local function filter_items()
         indices = sort_by_score(indices, scores)
     end
 
+    scrolling.vertical:reset(0);scrolling.horizontal:reset(0);scrolling.wheel=false
+    horizontal_offset=0
     matches = indices
     matches_query = { needle = needle, exact = exact, words = words,
                       case_sensitive = case_sensitive }
@@ -1375,7 +1467,7 @@ local function determine_hovered_item()
 
     for i, positions in ipairs(item_positions) do
         if mouse_y >= positions[1] and mouse_y <= positions[2] then
-            return first_match_to_print - 1 + i
+            return positions[3]
         end
     end
 end
@@ -1442,34 +1534,19 @@ local function move_history(amount, is_wheel)
         return
     end
 
-    if is_wheel then
-        local max_lines = calculate_max_lines()
-
-        -- Update focused_match only if it's the first or last printed item and
-        -- there are hidden items.
-        if (amount > 0 and focused_match == first_match_to_print
-            and first_match_to_print - 1 + max_lines < #matches)
-           or (amount < 0 and focused_match == first_match_to_print - 1 + max_lines
-               and first_match_to_print > 1) then
-            focused_match = focused_match + amount
-        end
-
-        if amount > 0 and first_match_to_print < #matches - max_lines + 1
-           or amount < 0 and first_match_to_print > 1 then
-           -- math.min and math.max would only be needed with amounts other than
-           -- 1 and -1.
-            first_match_to_print = math.min(
-                math.max(first_match_to_print + amount, 1), #matches - max_lines + 1)
-        end
-
-        local item = determine_hovered_item()
-        if item then
-            focused_match = item
-        end
-
-        render()
+    if is_wheel and not searching_history then
+        local maximum=math.max(0,#matches-calculate_max_lines())
+        scrolling.vertical:limit(0,maximum)
+        if not scrolling.wheel then scrolling.vertical:reset(first_match_to_print-1) end
+        scrolling.wheel=true
+        scrolling.vertical:by(amount)
+        first_match_to_print=scrolling.vertical.target+1
+        focused_match=math.max(first_match_to_print,math.min(focused_match,first_match_to_print+calculate_max_lines()-1))
+        scrolling.loop.wake()
         return
     end
+    scrolling.wheel=false
+    scrolling.vertical:reset(first_match_to_print-1)
 
     focused_match = focused_match + amount
     if focused_match > #matches then
@@ -1481,8 +1558,9 @@ local function move_history(amount, is_wheel)
 end
 
 local function horizontal_scroll(amount)
-    horizontal_offset = math.max(0, math.min(horizontal_offset + amount, max_horizontal_offset))
-    render()
+    scrolling.horizontal:limit(0,max_horizontal_offset)
+    if not scrolling.horizontal:moving() then scrolling.horizontal:reset(horizontal_offset) end
+    scrolling.horizontal:by(amount);scrolling.loop.wake()
 end
 
 -- Go to the first command in the command history (PgUp)
@@ -1669,14 +1747,14 @@ end
 local function copy()
     if not selectable_items then
         mp.set_property("clipboard/text", line)
-        mp.msg.info("Input line copied")
+        mp.msg.info("已复制输入内容")
     elseif matches[1] then
         mp.set_property("clipboard/text", selectable_items[matches[focused_match]])
 
         if terminal_output() then
-            mp.msg.info("Item copied")
+            mp.msg.info("已复制所选项目")
         else
-            mp.osd_message("Item copied")
+            mp.osd_message("已复制所选项目")
         end
     end
 end
@@ -1910,6 +1988,7 @@ end
 
 -- Open or close the console
 set_active = function (active)
+    scrolling.loop.stop();scrolling.vertical:reset(0);scrolling.horizontal:reset(0);scrolling.wheel=false
     if active == open then
         return
     end
@@ -1981,14 +2060,7 @@ mp.register_script_message("get-input", function (args)
     input_caller = args.client_name
     input_caller_handler = args.handler_id
     prompt = to_string(args.prompt or "")
-    if input_caller == 'select' then
-        local prompts = {
-            ['Select a playlist entry:'] = '选择播放项目：',
-            ['Select an audio track:'] = '选择音轨：',
-            ['Select an audio device:'] = '选择音频输出设备：',
-        }
-        prompt = prompts[prompt] or prompt
-    end
+    if input_caller=='select' then prompt=language.prompt(prompt) end
     line = to_string(args.default_text or "")
     cursor = math.floor(tonumber(args.cursor_position) or line:len() + 1)
     keep_open = args.keep_open
@@ -2097,7 +2169,7 @@ mp.register_script_message("log", function (message)
     if not log_buffer then return end
 
     log_buffer[#log_buffer + 1] = {
-        text = to_string(message.text or ""),
+        text = message.log_id=="commands>" and language.log(to_string(message.text or "")) or to_string(message.text or ""),
         style = message.error and styles.error or to_string(message.style or ""),
         terminal_style = message.error and terminal_styles.error or
                          to_string(message.terminal_style or ""),
@@ -2212,11 +2284,26 @@ local function resize()
 end
 
 mp.observe_property("osd-dimensions", "native", function (_, value)
+    if not viewport.valid(value) then return end
     if value.w == osd_width and value.h == osd_height then
         return
     end
     osd_width, osd_height = value.w, value.h
     resize()
+end)
+
+mp.observe_property('window-minimized','bool',function(_,v) if not v and open then resize() end end)
+local last_canvas
+local function canvas_changed()
+    local top,bottom,mode=command_viewport()
+    local key=tostring(top)..':'..tostring(bottom)..':'..tostring(mode)
+    if key~=last_canvas then last_canvas=key;if open then resize() end end
+end
+for _,property in ipairs({'video-margin-ratio-top','video-margin-ratio-bottom','user-data/viewer/audio-layout','user-data/viewer/mode'}) do
+    mp.observe_property(property,'native',canvas_changed)
+end
+mp.observe_property('user-data/viewer/info-visible','bool',function(_,visible)
+    if visible and open and input_caller=='commands' and mp.get_property_native('user-data/viewer/mode')=='video' then set_active(false) end
 end)
 
 mp.observe_property("display-hidpi-scale", "native", function (name, value)

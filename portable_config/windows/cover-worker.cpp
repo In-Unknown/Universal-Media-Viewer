@@ -9,6 +9,10 @@
 using namespace cover;
 static std::wstring base;
 static bool skipNative=false; // Diagnostic mode exercises the recovery path.
+static const std::wstring validationVersion=L"content-routing-v2";
+static bool validated(const std::wstring& stem){
+    return readJob(stem+L".validated")==validationVersion&&exists(stem+L".ico")&&exists(stem+L".png")&&exists(stem+L".kind");
+}
 static std::wstring executable(const wchar_t *name){auto path=base+L"\\ffmpeg\\bin\\"+name+L".exe";return exists(path)?path:L"";}
 static bool native(const std::wstring &file,const std::wstring &out){
     Pixels p;if(kind(file)==L"image"&&load(file,p))return save(out,p);
@@ -61,11 +65,11 @@ static void refresh(const std::wstring &file){
 }
 static bool generate(const std::wstring &file){
     auto id=key(file);if(id.empty()||viewer_paths::ensure(cache()).empty())return false;auto stem=cache()+L"\\"+id;
-    if(exists(stem+L".validated")&&exists(stem+L".ico")&&exists(stem+L".png"))return true;
+    if(validated(stem))return true;
     if(exists(stem+L".fail")&&age(stem+L".fail")<300)return false;
     HANDLE lock=CreateMutexW(nullptr,FALSE,(L"Local\\mpv-cover-"+id).c_str());if(!lock)return false;
     DWORD acquired=WaitForSingleObject(lock,25000);if(acquired!=WAIT_OBJECT_0&&acquired!=WAIT_ABANDONED){CloseHandle(lock);return false;}
-    if(exists(stem+L".validated")&&exists(stem+L".ico")){ReleaseMutex(lock);CloseHandle(lock);return true;}
+    if(validated(stem)){ReleaseMutex(lock);CloseHandle(lock);return true;}
     HANDLE slots=CreateSemaphoreW(nullptr,2,2,L"Local\\mpv-cover-decode-slots-v2");
     if(!slots||WaitForSingleObject(slots,10000)!=WAIT_OBJECT_0){if(slots)CloseHandle(slots);ReleaseMutex(lock);CloseHandle(lock);return false;}
     media_source::Input media(base,file);
@@ -87,8 +91,9 @@ static bool generate(const std::wstring &file){
     // Content-probed images only. The native reader validates EXR/TIFF headers;
     // it shares a bounded overview with the player, avoiding full-frame EXR
     // allocation inside a generic FFmpeg/WIC thumbnail decode.
-    if(kind(file)==L"image"&&run(base+L"\\viewer-image-worker-v4.exe",{L"--preview",file,candidate},12000)==0)satisfied=accept(L"image-preview");
-    if(!satisfied&&!skipNative&&!media.replaced(file)&&run(base+L"\\cover-worker.exe",{L"--native",file,candidate},4000)==0)satisfied=accept(L"native");
+    auto detected=media_content::probe(base,file);
+    if((detected.format=="exr"||detected.format=="tif")&&run(base+L"\\viewer-image-worker-v4.exe",{L"--preview",file,candidate},12000)==0)satisfied=accept(L"image-preview");
+    if(!satisfied&&!skipNative&&!media_source::adapted(base,file)&&run(base+L"\\cover-worker.exe",{L"--native",file,candidate},4000)==0)satisfied=accept(L"native");
     double duration=0;auto ffmpeg=executable(L"ffmpeg"),ffprobe=executable(L"ffprobe");
     if(!satisfied&&video&&!ffprobe.empty()){
         auto durationFile=stem+L".duration";
@@ -115,8 +120,8 @@ static bool generate(const std::wstring &file){
     bool ok=false;
     if(bestScore>=0&&id==key(file)){
         auto icon=stem+L".pending.ico";
-        if(icons(best,icon)&&MoveFileExW(best.c_str(),(stem+L".png").c_str(),MOVEFILE_REPLACE_EXISTING)&&MoveFileExW(icon.c_str(),(stem+L".ico").c_str(),MOVEFILE_REPLACE_EXISTING)){
-            DeleteFileW((stem+L".fail").c_str());ok=write(stem+L".validated",L"",0);
+        if(icons(best,icon,kind(file)!=L"image")&&MoveFileExW(best.c_str(),(stem+L".png").c_str(),MOVEFILE_REPLACE_EXISTING)&&MoveFileExW(icon.c_str(),(stem+L".ico").c_str(),MOVEFILE_REPLACE_EXISTING)){
+            DeleteFileW((stem+L".fail").c_str());ok=write(stem+L".validated",validationVersion.data(),DWORD(validationVersion.size()*sizeof(wchar_t)));
             auto info=method+L" elapsed_ms="+std::to_wstring(GetTickCount64()-started);write(stem+L".info",info.data(),DWORD(info.size()*2));
         }else DeleteFileW(icon.c_str());
     }
@@ -137,12 +142,77 @@ static void prune(){
     }while(FindNextFileW(f,&d));FindClose(f);
     for(auto &entry:grouped){auto &item=entry.second;WIN32_FILE_ATTRIBUTE_DATA png;if(GetFileAttributesExW((item.stem+L".png").c_str(),GetFileExInfoStandard,&png))item.size+=(ULONGLONG(png.nFileSizeHigh)<<32)|png.nFileSizeLow;total+=item.size;items.push_back(item);}
     std::sort(items.begin(),items.end(),[](const Item&a,const Item&b){return a.time<b.time;});
-    for(auto &item:items){if(total<=512ULL*1024*1024)break;for(auto suffix:{L".ico",L".shell.ico",L".png",L".info",L".kind",L".fail"})DeleteFileW((item.stem+suffix).c_str());total-=item.size;}
+    for(auto &item:items){
+        if(total<=512ULL*1024*1024)break;
+        // A parallel worker may have regenerated an entry since this snapshot.
+        // Never delete its content identity while it publishes or returns it.
+        auto id=std::filesystem::path(item.stem).filename().wstring();
+        HANDLE lock=CreateMutexW(nullptr,FALSE,(L"Local\\mpv-cover-"+id).c_str());if(!lock)continue;
+        DWORD acquired=WaitForSingleObject(lock,0);
+        if(acquired!=WAIT_OBJECT_0&&acquired!=WAIT_ABANDONED){CloseHandle(lock);continue;}
+        if(age(item.stem+L".ico")>=60){
+            DeleteFileW((item.stem+L".validated").c_str());
+            for(auto suffix:{L".ico",L".shell.ico",L".png",L".info",L".kind",L".fail"})DeleteFileW((item.stem+suffix).c_str());
+            total-=item.size;
+        }
+        ReleaseMutex(lock);CloseHandle(lock);
+    }
+}
+// Upgrade only validated image ICOs from their unmodified PNG previews. This
+// does not reopen large originals or invalidate unrelated Windows thumbnails.
+static int repairImageIcons(){
+    unsigned repaired=0,failed=0;WIN32_FIND_DATAW d;auto root=cache();
+    HANDLE find=FindFirstFileW((root+L"\\*.kind").c_str(),&d);
+    if(find==INVALID_HANDLE_VALUE){auto error=GetLastError();return error==ERROR_FILE_NOT_FOUND||error==ERROR_PATH_NOT_FOUND?0:1;}
+    do{
+        std::wstring name=d.cFileName;
+        if(name.size()!=69||name.substr(64)!=L".kind"||name.substr(0,64).find_first_not_of(L"0123456789abcdef")!=std::wstring::npos)continue;
+        auto id=name.substr(0,64),stem=root+L"\\"+id;
+        if(readJob(stem+L".kind")!=L"image"||!exists(stem+L".validated")||!exists(stem+L".png"))continue;
+        HANDLE lock=CreateMutexW(nullptr,FALSE,(L"Local\\mpv-cover-"+id).c_str());
+        if(!lock){++failed;continue;}
+        DWORD acquired=WaitForSingleObject(lock,25000);
+        if(acquired!=WAIT_OBJECT_0&&acquired!=WAIT_ABANDONED){CloseHandle(lock);++failed;continue;}
+        auto pending=stem+L".rectangular.pending.ico";
+        bool ok=icons(stem+L".png",pending,false)&&MoveFileExW(pending.c_str(),(stem+L".ico").c_str(),MOVEFILE_REPLACE_EXISTING);
+        if(ok)ok=publishIcon(stem+L".ico",shellIcon(id),true);
+        DeleteFileW(pending.c_str());ReleaseMutex(lock);CloseHandle(lock);
+        if(ok)++repaired;else ++failed;
+    }while(FindNextFileW(find,&d));FindClose(find);
+    // Existing Explorer image lists may still hold the old ICO pixels.
+    if(repaired)SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST,nullptr,nullptr);
+    printf("Image icons rebuilt: %u; failed: %u\n",repaired,failed);
+    return failed?1:0;
+}
+// Retire obsolete success/failure markers, not source files or Windows caches.
+// Each visited file is then reprobed through the filename-neutral byte source.
+static int repairContentCache(){
+    unsigned invalidated=0;WIN32_FIND_DATAW d;auto root=cache();
+    HANDLE find=FindFirstFileW((root+L"\\*").c_str(),&d);if(find==INVALID_HANDLE_VALUE)return 0;
+    do{
+        std::wstring name=d.cFileName;
+        if(name.size()<65||name.substr(0,64).find_first_not_of(L"0123456789abcdef")!=std::wstring::npos)continue;
+        auto suffix=name.substr(64);if(suffix!=L".validated"&&suffix!=L".fail")continue;
+        auto id=name.substr(0,64),stem=root+L"\\"+id;
+        HANDLE lock=CreateMutexW(nullptr,FALSE,(L"Local\\mpv-cover-"+id).c_str());if(!lock)continue;
+        DWORD acquired=WaitForSingleObject(lock,0);
+        if(acquired!=WAIT_OBJECT_0&&acquired!=WAIT_ABANDONED){CloseHandle(lock);continue;}
+        if(suffix==L".fail"||!validated(stem))if(DeleteFileW((stem+suffix).c_str()))++invalidated;
+        ReleaseMutex(lock);CloseHandle(lock);
+    }while(FindNextFileW(find,&d));FindClose(find);
+    if(invalidated)SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST,nullptr,nullptr);
+    printf("Obsolete content validation/failure markers retired: %u\n",invalidated);return 0;
 }
 int wmain(int argc,wchar_t **argv){
     if(argc<2)return 2;
     if(argc>=3&&wcscmp(argv[1],L"--queue")&&viewer_paths::internal(argv[2]))return ERROR_NOT_SUPPORTED;
     base=directory();CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);int code=1;
+    if(argc==2&&!wcscmp(argv[1],L"--repair-content-cache")){
+        code=repairContentCache();CoUninitialize();return code;
+    }
+    if(argc==2&&!wcscmp(argv[1],L"--repair-image-icons")){
+        code=repairImageIcons();CoUninitialize();return code;
+    }
     if(argc==3&&!wcscmp(argv[1],L"--refresh-thumbnail")){
         auto result=folder_preview::extract(argv[2]);CoUninitialize();return result==S_FALSE?2:FAILED(result)?1:0;
     }

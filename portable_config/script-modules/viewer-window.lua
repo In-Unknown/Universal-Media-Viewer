@@ -11,11 +11,16 @@ return function(native)
         local w,h=mp.get_property_number('dwidth'),mp.get_property_number('dheight')
         if w and h and h>0 then native.fit(aspect or w/h,image_mode and chrome or 0,height,maxw,maxh) end
     end
+    local size_request=0
     function M.toggle_size()
+        size_request=size_request+1;local request=size_request
         local target=not mp.get_property_native('window-maximized',false)
         if mp.get_property_native('fullscreen',false) then
             mp.set_property_native('fullscreen',false)
-            mp.add_timeout(.08,function() mp.set_property_native('window-maximized',target) end)
+            mp.add_timeout(0,function()
+                if request==size_request and not mp.get_property_native('fullscreen',false)
+                    and not mp.get_property_native('window-minimized',false) then mp.set_property_native('window-maximized',target) end
+            end)
         else mp.set_property_native('window-maximized',target) end
     end
     function M.drag()

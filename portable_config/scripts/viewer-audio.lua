@@ -15,16 +15,19 @@ spectrum.layout=module('viewer-spectrum-layout')
 local style=module('viewer-style')
 local contrast=module('viewer-contrast')
 local eqview=module('viewer-audio-eq-view')(eq)
+local viewport=module('viewer-viewport')
 local native=module('viewer-native');local window=module('viewer-window')(native)
 local audio_window=module('viewer-audio-window')(native)
 local selection=module('viewer-info-text')
+local animation=module('viewer-motion')
+local scrolling={pane=animation.new(),eq=animation.new(),lyrics=animation.new(),reveal=false,entries=nil}
 local overlay=mp.create_osd_overlay('ass-events');overlay.z=2100
 local turntable=mp.create_osd_overlay('ass-events');turntable.z=2097
 local motion=mp.create_osd_overlay('ass-events');motion.z=2099
 local seekbar=mp.create_osd_overlay('ass-events');seekbar.z=2101
 local active,bound=false,false
 local dimensions=mp.get_property_native('osd-dimensions') or {w=0,h=0}
-mp.observe_property('osd-dimensions','native',function(_,d) if d then dimensions=d end end)
+mp.observe_property('osd-dimensions','native',function(_,d) if viewport.valid(d) then dimensions=d end end)
 local item,sections,queue={}, {}, {}
 local mouse={x=-1,y=-1,hover=false};local regions={};local layout={}
 local drawer,target,progress,scroll=nil,nil,0,0
@@ -35,6 +38,7 @@ local lyric_lines,lyrics_on={},false
 local lyric_scroll,lyric_hold,lyric_auto,lyric_timed=0,0,true,false
 local eq_open=false
 local render,bind,open_drawer,rebuild_queue,focus_search,lyrics
+local animation_timer
 local cover_geometry,quality_label=nil,'标准'
 local audio_list_generation=0
 local text_cache={}
@@ -46,6 +50,18 @@ local media_clock={position=0,at=0,paused=true,speed=1,direction=1}
 local dynamic_dirty=true
 local scene_record,public_layout
 local perf={renders=0,motion=0,seek=0,render_ms=0,max_render_ms=0}
+-- Hot rendering paths read the observer snapshot. Synchronous property reads
+-- otherwise serialize dozens of tiny calls with the playback thread per frame.
+local viewprops={}
+for _,name in ipairs({'pause','mute','volume','duration','speed','display-hidpi-scale',
+    'window-maximized','window-minimized','fullscreen','user-data/viewer/debug-info',
+    'user-data/viewer/context-menu-open','user-data/viewer/context-menu-layout','user-data/mpv/console/open'}) do
+    viewprops[name]=mp.get_property_native(name)
+    mp.observe_property(name,'native',function(_,value) viewprops[name]=value end)
+end
+local function viewprop(name,fallback)
+    local value=viewprops[name];if value==nil then return fallback end;return value
+end
 local RED,WHITE,MUTED='4949FF','F3F3F3','AAAAAA'
 local function clamp(x,a,b) return math.max(a,math.min(b,x)) end
 local escaped={};local escape_count=0
@@ -121,10 +137,10 @@ local function icon(a,x,y,size,name,c)
     elseif name=='volume' then
         local function p(xx,yy) return {x+xx*size,y+yy*size} end
         stroke(a,{p(-.40,-.19),p(-.19,-.19),p(.08,-.39),p(.08,.39),p(-.19,.19),p(-.40,.19),p(-.40,-.19)},size*.065,c)
-        if mp.get_property_native('mute') or mp.get_property_number('volume',0)==0 then
+        if viewprop('mute') or viewprop('volume',0)==0 then
             stroke(a,{p(.26,-.13),p(.49,.13)},size*.06,c);stroke(a,{p(.49,-.13),p(.26,.13)},size*.06,c)
         else
-            local radii=mp.get_property_number('volume',0)>50 and {.27,.43} or {.27}
+            local radii=viewprop('volume',0)>50 and {.27,.43} or {.27}
             for _,r in ipairs(radii) do
                 local points={}
                 for i=0,14 do local t=-.85+i/14*1.7;points[#points+1]=p(.12+r*math.cos(t),r*math.sin(t)) end
@@ -146,7 +162,7 @@ local function icon(a,x,y,size,name,c)
     a:new_event();a:pos(x,y);a:an(7);a:append(string.format('{\\bord0\\shad0\\1c&H%s&\\fscx%g\\fscy%g\\p1}',c or WHITE,size/20*100,size/20*100))
     a:append(icons[name] or icons.note);a:append('{\\p0}')
     if name=='volume' then
-        if mp.get_property_native('mute') then rect(a,x+size*.18,y-size*.04,size*.3,size*.08,c)
+        if viewprop('mute') then rect(a,x+size*.18,y-size*.04,size*.3,size*.08,c)
         else
             for _,r in ipairs({.27,.45}) do
                 a:new_event();a:pos(x,y);a:an(7);a:append(string.format('{\\bord%g\\shad0\\1a&HFF&\\3c&H%s&\\p1}',size*.055,c))
@@ -210,7 +226,7 @@ focus_search=function(value)
     search_focus=value
     for _,name in ipairs({'text','back','enter','paste','space'}) do mp.remove_key_binding('audio-search-'..name) end
     if value then
-        local function changed() scroll=0;dirty=true end
+        local function changed() scroll=0;scrolling.pane:reset(0);scrolling.entries=nil;scrolling.reveal=false;dirty=true end
         mp.add_forced_key_binding('any_unicode','audio-search-text',function(e)
             if e.key_text and (e.event=='press' or e.event=='down' or e.event=='repeat') then query=query..e.key_text;changed() end
         end,{complex=true,repeatable=true})
@@ -224,6 +240,7 @@ end
 open_drawer=function(kind)
     if target==kind then target=nil else target=kind end
     focus_search(false);eq_open=false;qualityview.close()
+    if target=='playlist' then query='';scrolling.entries=nil;scrolling.reveal=true end
     if target=='info' then
         sections=details.read(item)
         spectrum.set(item,art.release_image)
@@ -256,7 +273,7 @@ local function adjacent(delta)
 end
 rebuild_queue=function()
     if not active then return end
-    queue={};local epoch=library.epoch
+    queue={};scrolling.entries=nil;local epoch=library.epoch
     audio_list_generation=audio_list_generation+1;local generation=audio_list_generation
     for _,p in ipairs(mp.get_property_native('playlist') or {}) do
         local path=library.path(p.filename)
@@ -265,7 +282,7 @@ rebuild_queue=function()
         library.probe(path,function(found)
             if not active or library.epoch~=epoch or generation~=audio_list_generation then return end
             if found and found.mode=='audio' then
-                for k,v in pairs(found) do entry[k]=v end;entry.source=found
+                for k,v in pairs(found) do entry[k]=v end;entry.source=found;scrolling.entries=nil
                 if path==item.path then
                     item=found;sections=details.read(item);refresh_quality()
                     lyrics();if lyric_auto then lyrics_on=#lyric_lines>0 end
@@ -306,11 +323,16 @@ local function left(e)
     mouse=mp.get_property_native('mouse-pos') or mouse
     if e.event=='down' or e.event=='press' then
         local b=hit();pressed=b
+        if b and (b.name=='row' or b.name=='reveal') then scrolling.pane:reset(scroll) end
+        if b and b.name:match('^eq%-') then scrolling.eq:reset(eqview.scroll) end
         if qualityview.opened and (not b or b.name~='quality' and b.name~='quality-panel') then qualityview.close() end
         if b and b.name=='seek' then seek(mouse.x)
         elseif b and b.name=='eq-slider' then eqview.adjust(b.data,mouse.x,mouse.y)
         elseif b and b.name=='volume-slider' then volume(mouse.y)
-        elseif b and b.name=='info-body' then selection.down(mouse.x,mouse.y)
+        elseif b and b.name=='info-body' then
+            scrolling.pane:reset(scroll)
+            selection.down(mouse.x,mouse.y)
+            b.link=selection.link_at(mouse.x,mouse.y);b.startx=mouse.x;b.starty=mouse.y;b.moved=false
         elseif b and b.name=='title' then window.drag()
         elseif eq_open and (not b or not b.name:match('^eq%-')) then eq_open=false;pressed=nil
         elseif not b and drawer then target=nil;focus_search(false);spectrum.stop()
@@ -320,7 +342,14 @@ local function left(e)
         if pressed and pressed.name=='seek' then seek(mouse.x)
         elseif pressed and pressed.name=='volume-slider' then volume(mouse.y)
         elseif pressed and pressed.name=='eq-slider' then eqview.adjust(pressed.data,mouse.x,mouse.y)
-        elseif pressed and pressed.name=='info-body' then selection.up(mouse.x,mouse.y)
+        elseif pressed and pressed.name=='info-body' then
+            selection.up(mouse.x,mouse.y)
+            local s=layout.s or 1
+            if not e.canceled and pressed.link and not pressed.moved
+                and math.abs(mouse.x-pressed.startx)<=4*s and math.abs(mouse.y-pressed.starty)<=4*s
+                and selection.link_at(mouse.x,mouse.y)==pressed.link then
+                selection.clear();library.reveal(pressed.link)
+            end
         elseif pressed and pressed.fn and not e.canceled and inside(mouse.x,mouse.y,pressed) then pressed.fn() end
         pressed=nil
     end
@@ -339,22 +368,32 @@ local function wheel(amount)
         spectrum.zoom(amount>0 and -1 or 1,art.release_image);dirty=true;dynamic_dirty=true;return
     end
     if eq_open then
-        eqview.scroll=clamp(eqview.scroll-amount*12*layout.s,0,eqview.maxscroll);eqview.dropdown=nil
+        scrolling.eq:limit(0,eqview.maxscroll);scrolling.eq:by(-amount*12*layout.s);eqview.dropdown=nil
     elseif drawer and layout.pane and inside(mouse.x,mouse.y,layout.pane) then
-        scroll=clamp(scroll-amount*10*layout.s,0,layout.scroll_max or 0)
+        scrolling.pane:limit(0,layout.scroll_max or 0);scrolling.pane:by(-amount*10*layout.s)
     elseif lyrics_on and layout.lyrics and inside(mouse.x,mouse.y,layout.lyrics) then
-        lyric_scroll=clamp(lyric_scroll-amount*.6,0,math.max(0,#lyric_lines-1));lyric_hold=mp.get_time()+4
+        scrolling.lyrics:limit(0,math.max(0,#lyric_lines-1));scrolling.lyrics:by(-amount*.6);lyric_hold=mp.get_time()+4
     else mp.set_property_number('volume',clamp(mp.get_property_number('volume',0)+amount,0,100));volume_until=mp.get_time()+1.6 end
     dirty=true
 end
 bind=function()
     local modal=mp.get_property_native('user-data/viewer/context-menu-open',false) or mp.get_property_native('user-data/mpv/console/open',false)
-    local enable=active and not modal
+    local function chrome(b)
+        return b and (b.name=='close' or b.name=='min' or b.name=='max' or b.name=='restore')
+    end
+    local console_chrome=mp.get_property_native('user-data/mpv/console/open',false)
+        and ((mouse.hover and chrome(hit())) or chrome(pressed))
+    local enable=active and (not modal and 'full' or console_chrome and 'chrome') or false
     if enable==bound then return end
     bound=enable
-    for _,n in ipairs({'left','double','copy','prev','next','search','right'}) do mp.remove_key_binding('audio-'..n) end
+    for _,n in ipairs({'left','double','copy','prev','next','search','right','pause'}) do mp.remove_key_binding('audio-'..n) end
     if enable then
-        mp.add_forced_key_binding('MBTN_LEFT','audio-left',left,{complex=true})
+        mp.add_forced_key_binding('MBTN_LEFT','audio-left',function(e)
+            left(e)
+            if enable=='chrome' then bind() end
+        end,{complex=true})
+        if enable=='chrome' then return end
+        mp.add_forced_key_binding('SPACE','audio-pause',function() mp.commandv('no-osd','cycle','pause') end)
         mp.add_forced_key_binding('MBTN_RIGHT','audio-right',function()
             mouse=mp.get_property_native('mouse-pos') or mouse;local b=hit()
             if b and b.name=='speed' then audio_speed=1;mp.set_property_number('speed',1);dirty=true
@@ -369,12 +408,16 @@ bind=function()
 end
 local function info_draw(a,p,s)
     local chart=spectrum.layout.bounds(p,s)
-    local clip={x=p.x+22*s,y=p.y+60*s,w=p.w-44*s,h=math.max(30*s,chart.content_bottom-p.y-60*s)}
+    local clip={x=p.x+22*s,y=p.y+51*s,w=p.w-44*s,h=math.max(0,chart.content_bottom-p.y-51*s)}
     layout.info_clip=clip
+    local hovered=mouse.hover and selection.link_at(mouse.x,mouse.y)
     selection.begin(clip)
-    local y=clip.y-scroll
+    local y=clip.y+9*s-scroll
     local function label(a,x,yy,fs,v,align,_,__,c,b) text(a,x,yy,fs,v,c,align,b) end
-    local function line(x,yy,fs,v,c) selection.text(a,x,yy,style.font(fs,s),v,c,label,rect) end
+    local function line(x,yy,fs,v,c,link)
+        if link then c=hovered==link and 'B06A16' or 'A75B12' end
+        selection.text(a,x,yy,style.font(fs,s),v,c,label,rect,link)
+    end
     local function wrap(v,fs,w)
         local lines,current={},''
         for ch in tostring(v):gmatch('[%z\1-\127\194-\244][\128-\191]*') do
@@ -392,21 +435,21 @@ local function info_draw(a,p,s)
             if pair then
                 for n,r in ipairs({row,nextrow}) do
                     local x=clip.x+(n-1)*(cw+18*s)
-                    line(x,y,16*s,r.key,'666666');line(x,y+22*s,20*s,r.value,'343434')
+                    line(x,y,16*s,r.key,'666666');line(x,y+22*s,20*s,r.value,'343434',r.link)
                 end
                 y=y+55*s;i=i+2
             else
                 line(clip.x,y,16*s,row.key,'666666');y=y+22*s
-                for _,v in ipairs(wrap(row.value,20*s,clip.w)) do line(clip.x,y,20*s,v,'343434');y=y+26*s end
+                for _,v in ipairs(wrap(row.value,20*s,clip.w)) do line(clip.x,y,20*s,v,'343434',row.link);y=y+26*s end
                 y=y+14*s;i=i+1
             end
         end
         y=y+8*s
     end
     info_height=y-(clip.y-scroll)
-    layout.scroll_max=math.max(0,info_height-clip.h);scroll=clamp(scroll,0,layout.scroll_max)
+    layout.scroll_max=math.max(0,info_height-clip.h);scrolling.pane:limit(0,layout.scroll_max);scroll=scrolling.pane.value
     add('info-body',clip.x,clip.y,clip.w,clip.h)
-    -- The fixed header and spectrum card provide the scroll viewport boundaries.
+    style.scroll(a,{x=p.x,y=clip.y,w=p.w,h=clip.h,card={x=p.x,y=p.y,w=p.w,h=p.h,r=11*s}},scroll,layout.scroll_max,s)
 end
 local function playlist_draw(a,p,s)
     local art_ms=0;local text_ms=0
@@ -414,14 +457,32 @@ local function playlist_draw(a,p,s)
     rect(a,sx,sy,p.w-40*s,33*s,'EFEFEF',0,7*s)
     text(a,sx+12*s,sy+16*s,14*s,query~='' and query..(search_focus and '│' or '') or (search_focus and '│' or '搜索歌曲、艺术家'),'7B7B7B',4,{x=sx+10*s,y=sy,w=p.w-60*s,h=33*s})
     feedback(a,add('search',sx,sy,p.w-40*s,33*s,function() focus_search(true) end),true,7*s)
-    local entries={}
-    for _,q in ipairs(queue) do if query=='' or (q.title..' '..q.artist):lower():find(query:lower(),1,true) then entries[#entries+1]=q end end
-    local clip={x=p.x+12*s,y=sy+44*s,w=p.w-24*s,h=p.h-112*s}
-    local rh=77*s;layout.scroll_max=math.max(0,#entries*rh-clip.h);scroll=clamp(scroll,0,layout.scroll_max)
+    if not scrolling.entries then
+        local entries={}
+        for _,q in ipairs(queue) do if query=='' or (q.title..' '..q.artist):lower():find(query:lower(),1,true) then entries[#entries+1]=q end end
+        scrolling.entries=entries
+    end
+    local entries=scrolling.entries
+    -- No fixed bottom padding: content and its overflow cue terminate at the
+    -- actual card edge. The horizontal gutter exceeds the 11s corner radius,
+    -- keeping rows, native artwork and hit regions inside the rounded card.
+    local clip={x=p.x+12*s,y=sy+44*s,w=p.w-24*s,h=math.max(0,p.y+p.h-(sy+44*s))}
+    rect(a,p.x,clip.y,p.w,math.max(1,.6*s),'D2D2D2',55)
+    local rh=77*s;layout.scroll_max=math.max(0,#entries*rh-clip.h)
+    scrolling.pane:limit(0,layout.scroll_max)
+    if scrolling.reveal then
+        for i,q in ipairs(entries) do if q.path==item.path then
+            scrolling.pane:reset(clamp((i-.5)*rh-clip.h/2,0,layout.scroll_max));break
+        end end
+        scrolling.reveal=false
+    end
+    scroll=scrolling.pane.value
+    layout.playlist_clip=clip;layout.playlist_row=rh
     -- Only the artwork column needs a bitmap, not the transparent whole pane.
     art.begin_playlist(clip.x,clip.y,math.min(clip.w,73*s),clip.h)
     local slot=0
-    for i,q in ipairs(entries) do
+    for i=math.max(1,math.floor(scroll/rh)+1),math.min(#entries,math.ceil((scroll+clip.h)/rh)) do
+        local q=entries[i]
         local y=clip.y+(i-1)*rh-scroll
         if y+rh>clip.y and y<clip.y+clip.h then
             slot=slot+1
@@ -435,9 +496,9 @@ local function playlist_draw(a,p,s)
             -- A small vinyl glyph remains crisp for untagged local recordings.
             rect(a,cx,cy,sz,sz,selected and 'E3E3F7' or 'E5E5E5',0,4*s)
             circle(a,cx+sz/2,cy+sz/2,sz*.32,selected and RED or '999999');circle(a,cx+sz/2,cy+sz/2,sz*.08,'EEEEEE')
-            if selected or hover then icon(a,cx+sz/2,cy+sz/2,17*s,selected and not mp.get_property_native('pause') and 'pause' or 'play','FFFFFF') end
+            if selected or hover then icon(a,cx+sz/2,cy+sz/2,17*s,selected and not viewprop('pause') and 'pause' or 'play','FFFFFF') end
             local art_start=mp.get_time()
-            if q.art then art.draw(50+slot,q.art,cx,cy,sz,sz,0,false,nil,nil,clip,(selected or hover) and (selected and not mp.get_property_native('pause') and 'pause' or 'play') or nil)
+            if q.art then art.draw(50+slot,q.art,cx,cy,sz,sz,0,false,nil,nil,clip,(selected or hover) and (selected and not viewprop('pause') and 'pause' or 'play') or nil)
             elseif q.cover~=nil and q.source then library.asset(q.source,'art',function(path) q.art=path;dirty=true end) end
             art_ms=art_ms+(mp.get_time()-art_start)*1000;local text_start=mp.get_time()
             local tx=cx+sz+12*s;local available=p.x+p.w-80*s-tx
@@ -465,15 +526,15 @@ local function playlist_draw(a,p,s)
             text_ms=text_ms+(mp.get_time()-text_start)*1000
         end
     end
-    art.end_playlist()
-    style.scroll(a,clip,scroll,layout.scroll_max,s)
+    art.end_playlist({top=scroll>0,bottom=scroll<layout.scroll_max-.5,depth=18*s})
+    style.scroll(a,{x=p.x,y=clip.y,w=p.w,h=clip.h,card={x=p.x,y=p.y,w=p.w,h=p.h,r=11*s}},scroll,layout.scroll_max,s)
     if #entries==0 then text(a,p.x+p.w/2,clip.y+50*s,16*s,'没有匹配的歌曲','999999',5) end
     text(a,p.x+110*s,p.y+29*s,13*s,tostring(#queue),'999999')
     perf.playlist_art_ms=art_ms;perf.playlist_text_ms=text_ms
 end
 local function update_overlay(layer,a,w,h)
     if layer.data~=a.text or layer.res_x~=w or layer.res_y~=h then
-        layer.res_x=w;layer.res_y=h;layer.data=a.text;layer:update();return true
+        layer.res_x=w;layer.res_y=h;layer.data=a.text;art.overlay(layer);return true
     end
 end
 local function draw_motion(now)
@@ -495,7 +556,7 @@ local function draw_seek(now)
     if not scene_record then return end
     if eq_open then seekbar:remove();seekbar.data='';art.hide(46);return end
     local a=assdraw.ass_new();local w,h,s,base=layout.w,layout.h,layout.s,layout.base
-    local duration=mp.get_property_number('duration',0);local pos=media_time(now)
+    local duration=viewprop('duration',0);local pos=media_time(now)
     local dragging=pressed and pressed.name=='seek'
     local hovered_region=hit()
     local hovered=mouse.hover and hovered_region and hovered_region.name=='seek'
@@ -517,7 +578,7 @@ local function draw_controls(a,w,h,s,bottom)
     add('title',0,0,w,layout.top)
     button(a,'info',48*s,38*s,21*s,function() open_drawer('info') end,s,target=='info')
     button(a,'min',w-110*s,38*s,18*s,function() mp.set_property_native('window-minimized',true) end,s)
-    button(a,mp.get_property_native('window-maximized') and 'restore' or 'max',w-74*s,38*s,18*s,window.toggle_size,s)
+    button(a,viewprop('window-maximized') and 'restore' or 'max',w-74*s,38*s,18*s,window.toggle_size,s)
     button(a,'close',w-38*s,38*s,18*s,function() mp.commandv('quit') end,s)
     button(a,'fullscreen',w-146*s,38*s,18*s,function() mp.commandv('no-osd','cycle','fullscreen') end,s)
     local base=h-bottom;local inset=40*s;layout.base=base;rect(a,0,base,w,bottom,theme.footer)
@@ -532,10 +593,10 @@ local function draw_controls(a,w,h,s,bottom)
     button(a,'loop',center-gap*1.85,by,24*s,function() playback.cycle();dirty=true end,s)
     button(a,'prev',center-gap,by,20*s,function() adjacent(-1) end,s)
     circle(a,center,by,compact and math.min(20*s,gap*.45) or 20*s,'FFFFFF',238)
-    button(a,mp.get_property_native('pause') and 'play' or 'pause',center,by,23*s,function() mp.commandv('no-osd','cycle','pause') end,s)
+    button(a,viewprop('pause') and 'play' or 'pause',center,by,23*s,function() mp.commandv('no-osd','cycle','pause') end,s)
     button(a,'next',center+gap,by,20*s,function() adjacent(1) end,s)
     button(a,'list',center+gap*1.85,by,22*s,function() open_drawer('playlist') end,s,target=='playlist')
-    local speed_label=string.format('%g×',mp.get_property_number('speed',1))
+    local speed_label=string.format('%g×',viewprop('speed',1))
     local speed_size=20*s;local speed_width=selection.width(speed_label,speed_size)
     local edge=w-inset+2*s;layout.footer_controls={}
     local function place(name,width)
@@ -547,7 +608,7 @@ local function draw_controls(a,w,h,s,bottom)
     local speed_center=place('speed',speed_width)
     -- Fit the hit area to the label, with equal padding on both sides. Keep
     -- its visible right inset while centering every value in its own control.
-    local speed_region=add('speed',speed_center-speed_width/2-6*s,by-18*s,speed_width+12*s,36*s,function() audio_speed=mp.get_property_number('speed',1)+1;mp.set_property_number('speed',audio_speed) end)
+    local speed_region=add('speed',speed_center-speed_width/2-6*s,by-18*s,speed_width+12*s,36*s,function() audio_speed=viewprop('speed',1)+1;mp.set_property_number('speed',audio_speed) end)
     local speed_state=state(speed_region)
     text(a,speed_center,by,speed_size,speed_label,speed_state=='hover' and WHITE or speed_state=='pressed' and 'D0D0D0' or MUTED,5)
     layout.speed_label={x=speed_center,y=by,size=speed_size,width=speed_width}
@@ -583,7 +644,7 @@ local function draw_popups(a,w,h,s,top,bottom,base)
         rect(a,vx,vy,46*s,vh,bubble,0,8*s)
         a:new_event();a:pos(0,0);a:an(7);a:append('{\\bord0\\shad0\\1c&H'..bubble..'&}');a:draw_start()
         a:move_to(vx+14*s,vy+vh-s);a:line_to(vx+23*s,vy+vh+7*s);a:line_to(vx+32*s,vy+vh-s);a:draw_stop()
-        local vt,vb=vy+18*s,vy+vh-39*s;local vol=mp.get_property_native('mute') and 0 or mp.get_property_number('volume',0)
+        local vt,vb=vy+18*s,vy+vh-39*s;local vol=viewprop('mute') and 0 or viewprop('volume',0)
         local yy=vb-(vb-vt)*clamp(vol/100,0,1)
         add('volume-shell',vx,vy,46*s,vh)
         local slider=add('volume-slider',vx+10*s,vt-10*s,26*s,vb-vt+20*s)
@@ -597,9 +658,9 @@ local function draw_popups(a,w,h,s,top,bottom,base)
 end
 local function draw_tooltip(a,w,h,s,blocks)
     local hovered=mouse.hover and hit()
-    if hovered and not mp.get_property_native('user-data/viewer/context-menu-open',false) then
+    if hovered and not viewprop('user-data/viewer/context-menu-open',false) then
         local labels={play='暂停中',pause='播放中',prev='上一首',next='下一首',list='播放列表',loop=playback.name(),
-            speed=string.format('%.1f 倍速播放',mp.get_property_number('speed',1)),lyrics=lyrics_on and '歌词显示中' or '歌词已隐藏',
+            speed=string.format('%.1f 倍速播放',viewprop('speed',1)),lyrics=lyrics_on and '歌词显示中' or '歌词已隐藏',
             eq='均衡器',quality='音频质量：'..quality_label,info='音频信息',fullscreen='全屏',close='关闭窗口',min='最小化',max='最大化',restore='还原窗口'}
         local value=labels[hovered.name]
         if value then
@@ -614,13 +675,46 @@ local function draw_tooltip(a,w,h,s,blocks)
         end
     end
 end
+local function info_interaction(hovered)
+    if viewprop('user-data/viewer/debug-info',false) and drawer=='info' then
+        public_layout.text_runs=selection.runs;public_layout.info_clip=layout.info_clip
+    end
+    if viewprop('user-data/viewer/debug-info',false) then
+        public_layout.eq_scroll=eqview.scroll;public_layout.eq_maxscroll=eqview.maxscroll
+        public_layout.lyric_scroll=lyric_scroll
+    end
+    local link=mouse.hover and hovered and hovered.name=='info-body' and selection.link_at(mouse.x,mouse.y)
+    local modal=viewprop('user-data/viewer/context-menu-open',false) or viewprop('user-data/mpv/console/open',false)
+    if mp.get_property_native('user-data/mpv/console/open',false) then bind() end
+    native.cursor(not modal and link and 'hand' or 'arrow')
+end
+-- Publish scene state separately to keep the render closure within LuaJIT's
+-- upvalue limit as interaction and diagnostics grow.
+local function finish_frame(w,h,pane,cx,cy,r,started,stages)
+    perf.stages=stages
+    local public_regions={}
+    for _,b in ipairs(regions) do public_regions[#public_regions+1]={name=b.name,x=b.x,y=b.y,w=b.w,h=b.h} end
+    perf.render_at=started;perf.renders=perf.renders+1;perf.render_ms=(mp.get_time()-started)*1000;perf.max_render_ms=math.max(perf.max_render_ms,perf.render_ms)
+    public_layout={path=item.path,width=w,height=h,content_top=layout.top,content_bottom=layout.base,drawer=drawer or '',target=target or '',progress=progress,
+        pane=pane or {},buttons=public_regions,queue=#queue,volume=layout.volume or {},scroll=scroll,scroll_target=scrolling.pane.target,scroll_max=layout.scroll_max,playlist_clip=layout.playlist_clip,playlist_row=layout.playlist_row,
+        title=item.title,artist=item.artist,cover=item.art~=nil,spectrum=#spectrum.visible(media_time(mp.get_time()))>0,quality=quality_label,lyrics=lyrics_on,lyric_count=#lyric_lines,equalizer=eq_open,
+        arm=layout.arm,record={x=cx,y=cy,radius=r,angle=angle},playback=playback.state(),render_ms=perf.render_ms,
+        theme=theme.key,footer=theme.footer,footer_controls=layout.footer_controls,speed=viewprop('speed',1),speed_label=layout.speed_label,hover=hover_key,pressed=pressed and pressed.name or '',perf=perf,
+        quality_panel={open=qualityview.opened,progress=qualityview.progress,bounds=qualityview.bounds,facts=qualityview.facts},layers={record=turntable.z,arm=motion.z,ui=overlay.z},
+        spectrum_bounds=layout.spectrum or {},spectrum_window=spectrum.status(media_time(mp.get_time()))}
+    local next_hover=hit()
+    info_interaction(next_hover)
+    mp.set_property_native('user-data/viewer/audio-layout',public_layout)
+    if (hover_target or next_hover) and not same_control(hover_target,next_hover) then dirty=true end
+    dynamic_dirty=true
+end
 render=function()
     if not active then return end
     local started=mp.get_time()
     local stages={};local stage_time=started
     local function stage(name) local now=mp.get_time();stages[name]=(now-stage_time)*1000;stage_time=now end
-    local d=dimensions;if d.w<=0 or d.h<150 or mp.get_property_native('window-minimized') then return end
-    local s=clamp(mp.get_property_number('display-hidpi-scale',1),1,4)
+    local d=dimensions;if not viewport.valid(d) or viewprop('window-minimized') then return false end
+    local s=clamp(viewprop('display-hidpi-scale',1),1,4)
     -- Only compact extremely small windows; display DPI drives normal sizing.
     s=math.min(s,math.max(.65,d.w/380),math.max(.65,d.h/360))
     local w,h=d.w,d.h;local top,bottom=72*s,82*s
@@ -629,13 +723,13 @@ render=function()
     hover_target=hit()
     local a=assdraw.ass_new();regions={};layout={w=w,h=h,s=s,top=top,scroll_max=0}
     local obstacles={}
-    if mp.get_property_native('user-data/viewer/context-menu-open',false) then
-        local b=mp.get_property_native('user-data/viewer/context-menu-layout')
+    if viewprop('user-data/viewer/context-menu-open',false) then
+        local b=viewprop('user-data/viewer/context-menu-layout')
         if b then obstacles[1]={x=b.x,y=b.y,w=b.w,h=b.h,s=b.s} end
     end
     art.begin_frame(obstacles)
     local pane
-    if drawer and progress>0 then
+    if drawer then
         local pw=math.min(460*s,w*.88)
         local eased=progress*progress*(3-2*progress)
         pane={x=drawer=='info' and -pw*(1-eased) or w-pw*eased,y=top+8*s,w=pw,h=h-top-bottom-24*s}
@@ -649,7 +743,7 @@ render=function()
     local table_key=table.concat({cx,cy,r,s,w,h},':')
     if last_turntable~=table_key then
         local disc=assdraw.ass_new();record.draw(disc,cx,cy,r,s,{circle=circle,stroke=stroke})
-        turntable.res_x=w;turntable.res_y=h;turntable.data=disc.text;turntable:update();last_turntable=table_key
+        turntable.res_x=w;turntable.res_y=h;turntable.data=disc.text;art.overlay(turntable);last_turntable=table_key
     end
     local right=pane and drawer=='playlist' and pane.x or nil
     local clip=pane and drawer=='info' and {x=pane.x+pane.w,y=0,w=w-pane.x-pane.w,h=h} or nil
@@ -678,7 +772,7 @@ render=function()
         else
             local current=1;local pos=mp.get_property_number('time-pos',0)
             if lyric_timed then for i,l in ipairs(lyric_lines) do if l.t<=pos then current=i else break end end end
-            if mp.get_time()>lyric_hold and lyric_timed then lyric_scroll=lyric_scroll+(current-1-lyric_scroll)*.18 end
+            -- The clock advances the lyric trajectory; rendering is read-only.
             local row=52*s;local anchor=lyric_timed and lc.h*.43 or row/2
             for i,l in ipairs(lyric_lines) do
                 local yy=lc.y+anchor+(i-1-lyric_scroll)*row
@@ -690,7 +784,11 @@ render=function()
                 end
             end
         end
-        if #lyric_lines>0 then style.fade_content(a,content_start,lc,true,true,math.min(100*s,lc.h*.23)) end
+        if #lyric_lines>0 then
+            local first=lc.y+(lyric_timed and lc.h*.43 or 26*s)-lyric_scroll*52*s
+            local last=first+(#lyric_lines-1)*52*s
+            style.fade_content(a,content_start,lc,first-26*s<lc.y,last+26*s>lc.y+lc.h,math.min(100*s,lc.h*.23))
+        end
     end
     draw_controls(a,w,h,s,bottom)
     stage('base')
@@ -712,6 +810,16 @@ render=function()
         local p=pane;layout.spectrum=spectrum.layout.bounds(p,s)
         local b=layout.spectrum
         local card={x=p.x,y=b.content_bottom,w=p.w,h=p.y+p.h-b.content_bottom}
+        -- Continue the information viewport's bottom shadow behind the raised
+        -- card. Its opaque rounded fill masks the center, leaving only the two
+        -- corner pockets shaded instead of cutting the shadow off horizontally.
+        if scroll<(layout.scroll_max or 0)-.5 then
+            local depth=11*s
+            for i=0,math.ceil(depth)-1 do
+                local t=1-(i+.5)/depth
+                rect(a,card.x,card.y+i,card.w,math.min(1,depth-i),'000000',math.floor(255*(1-.18*t*t*(3-2*t))+.5))
+            end
+        end
         style.shadow(a,card.x,card.y,card.w,card.h,11*s,s,.10)
         rect(a,card.x,card.y,card.w,card.h,'DDDDDD',0,11*s)
         rect(a,card.x+s*.7,card.y+s*.7,card.w-s*1.4,card.h-s*1.4,'F8F8F8',0,10.3*s)
@@ -728,25 +836,13 @@ render=function()
     draw_tooltip(a,w,h,s,obstacles)
     stage('popups')
     local data=a.text
-    if overlay.data~=data or overlay.res_x~=w or overlay.res_y~=h then overlay.res_x=w;overlay.res_y=h;overlay.data=data;overlay:update() end
-    stage('submit');perf.stages=stages
-    local public_regions={}
-    for _,b in ipairs(regions) do public_regions[#public_regions+1]={name=b.name,x=b.x,y=b.y,w=b.w,h=b.h} end
-    perf.renders=perf.renders+1;perf.render_ms=(mp.get_time()-started)*1000;perf.max_render_ms=math.max(perf.max_render_ms,perf.render_ms)
-    public_layout={path=item.path,width=w,height=h,drawer=drawer or '',target=target or '',progress=progress,
-        pane=pane or {},buttons=public_regions,queue=#queue,volume=layout.volume or {},scroll=scroll,scroll_max=layout.scroll_max,
-        title=item.title,artist=item.artist,cover=item.art~=nil,spectrum=#spectrum.visible(media_time(mp.get_time()))>0,quality=quality_label,lyrics=lyrics_on,lyric_count=#lyric_lines,equalizer=eq_open,
-        arm=layout.arm,record={x=cx,y=cy,radius=r,angle=angle},playback=playback.state(),render_ms=perf.render_ms,
-        theme=theme.key,footer=theme.footer,footer_controls=layout.footer_controls,speed=mp.get_property_number('speed',1),speed_label=layout.speed_label,hover=hover_key,pressed=pressed and pressed.name or '',perf=perf,
-        quality_panel={open=qualityview.opened,progress=qualityview.progress,bounds=qualityview.bounds,facts=qualityview.facts},layers={record=turntable.z,arm=motion.z,ui=overlay.z},
-        spectrum_bounds=layout.spectrum or {},spectrum_window=spectrum.status(media_time(mp.get_time()))}
-    mp.set_property_native('user-data/viewer/audio-layout',public_layout)
-    local next_hover=hit()
-    if (hover_target or next_hover) and not same_control(hover_target,next_hover) then dirty=true end
-    dynamic_dirty=true
+    if overlay.data~=data or overlay.res_x~=w or overlay.res_y~=h then overlay.res_x=w;overlay.res_y=h;overlay.data=data;art.overlay(overlay) end
+    stage('submit')
+    finish_frame(w,h,pane,cx,cy,r,started,stages)
 end
 local function mode(value)
     local was=active;active=value=='audio';library.cancel();pressed=nil
+    if active then animation_timer.wake() else animation_timer.stop() end
     audio_window.mode(active)
     if not active then
         if was then
@@ -756,24 +852,30 @@ local function mode(value)
             if saved_speed then mp.set_property_number('speed',saved_speed);saved_speed=nil end
             mp.set_property_native('user-data/viewer/audio-layout',{})
         end
-        bind();return
+        animation.present(false);bind();return
     end
     item=library.current();spectrum.set(item,art.release_image);sections=details.read(item);refresh_quality();qualityview.reset();angle=0;query='';scroll=0;lyric_scroll=0;lyric_auto=true;eq.mode(true)
     if not was then saved_speed=mp.get_property_number('speed',1) end
     if audio_speed then mp.set_property_number('speed',audio_speed) end
     theme.apply(item.path,function() if active then dirty=true end end)
-    text_cache={};selection.clear()
+    text_cache={};selection.clear();scrolling.pane:reset(0);scrolling.eq:reset(eqview.scroll);scrolling.lyrics:reset(0);scrolling.entries=nil;scrolling.reveal=target=='playlist'
     record.reset(mp.get_property_native('pause',false),mp.get_time());cover_geometry=nil
     mp.set_property('osd-level','0');mp.set_property('cursor-autohide','no')
     mp.set_property_native('user-data/viewer/info-visible',false)
     for _,p in ipairs({'video-margin-ratio-left','video-margin-ratio-right','video-margin-ratio-top','video-margin-ratio-bottom','video-zoom','video-pan-x','video-pan-y'}) do mp.set_property_number(p,0) end
-    if window.claim_initial_fit() then mp.add_timeout(.1,function() if active and not mp.get_property_native('fullscreen') and not mp.get_property_native('window-maximized') then native.fit(66/47,0);audio_window.schedule() end end) end
+    -- Native audio sizing owns initial fit; never schedule a second resize.
+    window.claim_initial_fit()
     lyrics();lyrics_on=#lyric_lines>0;rebuild_queue();bind();dirty=true
 end
 mp.register_event('start-file',function() if active then spectrum.stop() end end)
 mp.add_hook('on_preloaded',10,function(hook)
     local media=module('viewer-media')
     if media.mode(mp.get_property_native('track-list') or {})=='audio' then
+        -- The generated visual background must not turn ordinary music into
+        -- low-latency playback. Retain decoded PCM across short core/UI stalls;
+        -- seeks/pause still use mpv's normal flush/control path. File-local
+        -- ownership restores the configured buffer when switching to video.
+        mp.set_property_number('file-local-options/audio-buffer',math.max(1,mp.get_property_number('audio-buffer',.2)))
         -- Select the generated gradient before playback starts. The previous
         -- video frame stays visible while loading; no flat-color shield.
         hook:defer()
@@ -804,11 +906,18 @@ mp.observe_property('mouse-pos','native',function(_,v)
         if pressed.name=='seek' then seek(v.x)
         elseif pressed.name=='eq-slider' then eqview.adjust(pressed.data,v.x,v.y)
         elseif pressed.name=='volume-slider' then volume(v.y)
-        elseif pressed.name=='info-body' then selection.move(v.x,v.y) end
+        elseif pressed.name=='info-body' then
+            if math.abs(v.x-pressed.startx)>4*(layout.s or 1) or math.abs(v.y-pressed.starty)>4*(layout.s or 1) then pressed.moved=true end
+            selection.move(v.x,v.y)
+        end
         dirty=true
     end
     local b=hit();if b and (b.name=='volume' or b.name=='volume-slider' or b.name=='volume-shell') then volume_until=mp.get_time()+1.2 end
-    local key=(v.hover and b) and (b.name..':'..b.x..':'..b.y) or ''
+    local link=v.hover and b and b.name=='info-body' and selection.link_at(v.x,v.y)
+    local modal=mp.get_property_native('user-data/viewer/context-menu-open',false) or mp.get_property_native('user-data/mpv/console/open',false)
+    if mp.get_property_native('user-data/mpv/console/open',false) then bind() end
+    native.cursor(not modal and link and 'hand' or 'arrow')
+    local key=((v.hover and b) and (b.name..':'..b.x..':'..b.y) or '')..':'..tostring(link)
     if key~=hover_key then hover_key=key;dirty=true end
     if b and b.name=='seek' then dynamic_dirty=true end
 end)
@@ -835,23 +944,38 @@ mp.observe_property('focused','bool',function(_,v) if not v then pressed=nil end
 mp.register_script_message('lyrics',function() if active then lyrics_on=not lyrics_on;lyric_auto=false;lyrics();dirty=true end end)
 local last_draw,last_public,last_lyric,last_spectrum=0,0,0,0
 local lyric_index=0
-mp.add_periodic_timer(1/60,function()
-    local now=mp.get_time();local dt=math.min(.1,now-last_tick);last_tick=now
+animation_timer=animation.clock(function()
+    local now=mp.get_time();local dt=math.max(0,now-last_tick);last_tick=now
     if not active then return end
-    contrast.sample(true,function() dirty=true end)
+    contrast.sample(theme.luminance~=nil,function() dirty=true end,theme.luminance)
     if contrast.moving() then dirty=true end
     local arm_was_moving=record.moving
-    record.update(mp.get_property_native('pause',false),now)
-    if mp.get_property_native('window-minimized',false) then return end
+    record.update(viewprop('pause',false),now)
+    if viewprop('window-minimized',false) then animation.present(false);return end
+    if not viewport.valid(dimensions) or not art.ready() then return end
+    if art.stale then
+        art.stale=false;dirty=true;dynamic_dirty=true;last_turntable=nil
+        overlay.data='';motion.data='';seekbar.data=''
+    end
+    art.begin_update(dimensions.w,dimensions.h)
     local old=progress
     if qualityview.update(dt) then dirty=true end
     if drawer and drawer~=target then
         progress=math.max(0,progress-dt/.19)
-        if progress==0 then drawer=nil;scroll=0;selection.clear() end
+        if progress==0 then drawer=nil;scroll=0;scrolling.pane:reset(0);selection.clear() end
     elseif target then
-        if not drawer then drawer=target;scroll=0 end
-        progress=math.min(1,progress+dt/.24)
+        if not drawer then
+            -- Prepare metrics, visible rows and thumbnails off-screen before
+            -- advancing the slide. Cold text work must not consume its first frame.
+            drawer=target;scroll=0;scrolling.pane:reset(0);dirty=true
+        else progress=math.min(1,progress+dt/.24) end
     end
+    if scrolling.pane:update(now) then scroll=scrolling.pane.value;dirty=true end
+    if eq_open then scrolling.eq:limit(0,eqview.maxscroll) end
+    if scrolling.eq:update(now) then eqview.scroll=scrolling.eq.value;dirty=true end
+    if scrolling.lyrics:update(now) then lyric_scroll=scrolling.lyrics.value;dirty=true end
+    animation.present(progress~=old or qualityview.progress>0 and qualityview.progress<1
+        or scrolling.pane:moving() or scrolling.eq:moving() or scrolling.lyrics:moving())
     if progress~=old then dirty=true end
     local old_angle=angle
     angle=(media_time(now)*18)%360
@@ -865,7 +989,7 @@ mp.add_periodic_timer(1/60,function()
         local current=1;local pos=media_time(now)
         for i,l in ipairs(lyric_lines) do if l.t<=pos then current=i else break end end
         if current~=lyric_index then lyric_index=current;dirty=true end
-        if lyrics_on and now>lyric_hold and math.abs(lyric_scroll-(current-1))>.01 and now-last_lyric>=1/60 then last_lyric=now;dirty=true end
+        if lyrics_on and now>lyric_hold then scrolling.lyrics:to(current-1,now) end
     end
     local b=hit()
     if mouse.hover and b and (b.name=='volume' or b.name=='volume-slider' or b.name=='volume-shell') then volume_until=now+1 end
@@ -880,11 +1004,14 @@ mp.add_periodic_timer(1/60,function()
         if target=='info' then spectrum.ensure(pos,function() dynamic_dirty=true end,art.release_image,layout.spectrum) end
         art.spectrum(spectrum.visible(pos),pos,layout.spectrum,spectrum.revision,spectrum.span,spectrum.rate)
     end
-    if public_layout and mp.get_property_native('user-data/viewer/debug-info',false) and now-last_public>=.1 then
+    art.end_update()
+    perf.tick_ms=(mp.get_time()-now)*1000;perf.interval_ms=dt*1000
+    if public_layout and viewprop('user-data/viewer/debug-info',false) and now-last_public>=.1 then
         last_public=now;public_layout.record.angle=angle;public_layout.arm=layout.arm;public_layout.seek=layout.seek
         public_layout.perf=perf;public_layout.art_stats=art.stats;public_layout.theme_ready=theme.ready
         public_layout.spectrum_window=spectrum.status(media_time(now));public_layout.spectrum=public_layout.spectrum_window.ready>0
         mp.set_property_native('user-data/viewer/audio-layout',public_layout)
     end
 end)
+-- A dormant audio scene must not wake at display rate during image/video use.
 mp.register_event('shutdown',native.restore)

@@ -122,11 +122,12 @@ inline void badge(Pixels &p,const std::wstring &base,const std::wstring &categor
         dst[3]=BYTE(out*255+.5);
     }
 }
-inline bool icons(const std::wstring &png,const std::wstring &output){
+// Image pixels (including their own alpha) must not receive decorative clipping.
+inline bool icons(const std::wstring &png,const std::wstring &output,bool roundCorners){
     const UINT sizes[]={16,20,24,32,40,48,64,96,128,256};
     std::vector<BYTE> data(6+16*10);auto put16=[&](size_t n,WORD v){memcpy(&data[n],&v,2);};auto put32=[&](size_t n,DWORD v){memcpy(&data[n],&v,4);};put16(2,1);put16(4,10);
     for(size_t n=0;n<10;n++){
-        UINT size=sizes[n];Pixels p;if(!load(png,p,size))return false;rounded(p);UINT stride=((size+31)/32)*4,bytes=40+size*size*4+stride*size;DWORD offset=DWORD(data.size());
+        UINT size=sizes[n];Pixels p;if(!load(png,p,size))return false;if(roundCorners)rounded(p);UINT stride=((size+31)/32)*4,bytes=40+size*size*4+stride*size;DWORD offset=DWORD(data.size());
         data[n*16+6]=data[n*16+7]=BYTE(size);put16(n*16+10,1);put16(n*16+12,32);put32(n*16+14,bytes);put32(n*16+18,offset);data.resize(offset+bytes);
         BITMAPINFOHEADER h{};h.biSize=40;h.biWidth=size;h.biHeight=size*2;h.biPlanes=1;h.biBitCount=32;h.biSizeImage=size*size*4;memcpy(data.data()+offset,&h,40);
         UINT left=(size-p.w)/2,top=(size-p.h)/2;

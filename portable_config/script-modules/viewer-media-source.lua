@@ -2,6 +2,7 @@
 -- New consumers must resolve media here, never implement format-specific paths.
 if _G.__viewer_media_source then return _G.__viewer_media_source end
 local utils=require 'mp.utils'
+local content=assert(loadfile(mp.find_config_file('script-modules/viewer-content.lua')))()
 local M={}
 local adapters={}
 local registry=mp.find_config_file('windows/media-source-formats.conf')
@@ -28,7 +29,12 @@ function M.path(path)
 end
 function M.adapter(path)
     if path:match('^%a[%w+.-]*://') then return nil end
-    return adapters[path:lower():match('%.([^./\\]+)$')]
+    local detected=content.read(M.path(path))
+    if detected then return adapters[detected.format] end
+    local hint=adapters[(path:match('%.([^./\\]+)$') or ''):lower()]
+    -- Only a decoder hint for headerless legacy encodings; the isolated codec
+    -- performs content identification/validation before producing any pixels.
+    return hint and (hint.decoder=='legacy-image' or hint.decoder=='document-image' or hint.decoder=='native-image') and hint or nil
 end
 function M.adapted(path)
     return M.adapter(path)~=nil
@@ -43,6 +49,7 @@ function M.register_extensions()
     end
 end
 function M.kind(path)
+    local detected=content.read(M.path(path));if detected then return detected.kind end
     local adapter=M.adapter(path);if adapter then return adapter.kind end
     local name=tostring(path or '')
     if name:match('^%a[%w+.-]*://') then name=name:gsub('[?#].*$','') end
@@ -59,13 +66,20 @@ end
 function M.input(path)
     path=M.path(path)
     if not M.adapted(path) then return path end
+    return M.byte_input(path)
+end
+-- Tools such as ffprobe may force image2 from a misleading suffix. Expose a
+-- seekable, extension-free byte URL for analysis, preserving ordinary playback.
+function M.byte_input(path)
+    path=M.path(path)
+    if path:match('^%a[%w+.-]*://') then return path end
     local service=mp.get_property_native('user-data/viewer/media-source-service')
     if type(service)~='table' or not service.base then return nil end
     return service.base..path:gsub('.',function(c) return string.format('%02x',c:byte()) end)..'/media'
 end
 function M.prepare(path,callback)
     path=M.path(path)
-    local input=M.input(path)
+    local input=M.byte_input(path)
     if input then callback(input);return end
     serial=serial+1;local id=tostring(serial)
     local timer=mp.add_timeout(8,function()

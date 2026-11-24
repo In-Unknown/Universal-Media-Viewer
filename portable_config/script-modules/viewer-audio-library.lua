@@ -2,7 +2,7 @@
 local utils=require 'mp.utils'
 local tools=assert(loadfile(mp.find_config_file('script-modules/viewer-tools.lua')))()
 local source=assert(loadfile(mp.find_config_file('script-modules/viewer-media-source.lua')))()
-local M={cache={},inflight={},epoch=0,jobs={},pending={},running=0,files={}}
+local M={cache={},inflight={},epoch=0,jobs={},pending={},running=0,files={},art_pending={},art_running=0}
 local paths=assert(loadfile(mp.find_config_file('script-modules/viewer-paths.lua')))()
 local temp=paths.file('mpv-audio-'..mp.get_property_number('pid'))
 local serial=0
@@ -18,7 +18,7 @@ local function tags(input)
 end
 function M.current()
     local path=M.path(mp.get_property('path',''));local t=tags(mp.get_property_native('metadata'))
-    return {path=path,input=source.input(path),title=t.title or mp.get_property('filename/no-ext','未命名音频'),artist=t.artist or t.album_artist or '未知艺术家',
+    return {path=path,input=source.byte_input(path),title=t.title or mp.get_property('filename/no-ext','未命名音频'),artist=t.artist or t.album_artist or '未知艺术家',
         album=t.album,duration=mp.get_property_number('duration',0),tags=t,mode='audio'}
 end
 local pump
@@ -66,6 +66,15 @@ pump=function()
         end
     end
 end
+local pump_art
+pump_art=function()
+    while M.art_running<2 and #M.art_pending>0 do
+        local task=table.remove(M.art_pending,1)
+        if task.epoch==M.epoch then
+            M.art_running=M.art_running+1;task.run()
+        else task.item.art_pending=false end
+    end
+end
 function M.asset(item,kind,cb)
     if kind~='art' then return end
     if not tools.available() then cb(nil);return end
@@ -74,21 +83,27 @@ function M.asset(item,kind,cb)
     if kind=='art' and item.cover==nil then cb(nil);return end
     item[kind..'_pending']=true;serial=serial+1
     local path=temp..'-'..serial..'.png';M.files[#M.files+1]=path
-    local input=item.input or source.input(item.path)
+    local input=item.input or source.byte_input(item.path)
     if not input then item[kind..'_pending']=false;cb(nil);return end
-    local args={tools.ffmpeg,'-v','error','-nostdin','-y','-i',input}
-    for _,v in ipairs({'-map','0:'..item.cover,'-vf','scale=768:768:force_original_aspect_ratio=decrease','-frames:v','1',path}) do args[#args+1]=v end
+    local args={tools.ffmpeg,'-v','error','-nostdin','-y','-threads','1','-filter_threads','1','-i',input}
+    for _,v in ipairs({'-map','0:'..item.cover,'-vf','scale=768:768:force_original_aspect_ratio=decrease','-frames:v','1','-threads','1',path}) do args[#args+1]=v end
     local epoch=M.epoch
-    run(args,function(ok)
-        item[kind..'_pending']=false
-        if ok then item[kind]=path end
-        if epoch==M.epoch then cb(ok and path or nil) end
-    end)
+    M.art_pending[#M.art_pending+1]={epoch=epoch,item=item,run=function()
+        run(args,function(ok)
+            M.art_running=M.art_running-1;item[kind..'_pending']=false
+            if ok then item[kind]=path end
+            if epoch==M.epoch then cb(ok and path or nil) end
+            pump_art()
+        end)
+    end}
+    pump_art()
 end
 function M.cancel()
     M.epoch=M.epoch+1
     for _,j in ipairs(M.pending) do M.inflight[j.key]=nil end
     M.pending={}
+    for _,task in ipairs(M.art_pending) do task.item.art_pending=false end
+    M.art_pending={}
 end
 function M.reveal(path)
     path=M.path(path)

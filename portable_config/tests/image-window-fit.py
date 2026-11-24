@@ -29,13 +29,13 @@ u.MonitorFromWindow.argtypes = [w.HWND, w.DWORD]
 u.GetMonitorInfoW.argtypes = [w.HMONITOR, c.POINTER(MONITORINFO)]
 
 for name, size, aspect, edge in (
-        ('wide', (4000, 1000), 16/9, 'left'),
-        ('tall', (900, 1800), 9/16, 'top'),
-        ('wide-large', (12000, 3000), 16/9, 'left'),
-        ('tall-large', (3000, 12000), 9/16, 'top')):
+        ('wide', (4000, 1000), 20/9, 'left'),
+        ('tall', (900, 2700), 9/20, 'top'),
+        ('wide-large', (12000, 3000), 20/9, 'left'),
+        ('tall-large', (3000, 12000), 9/20, 'top')):
     path = out / f'{name}.png'
     Image.new('RGB', size, (92, 124, 156)).save(path)
-    with Player(out / name, isolate_input=True, geometry='800x600+0+0', extra_args=[str(path)]) as p:
+    with Player(out / name, isolate_input=True, geometry='', extra_args=[str(path)]) as p:
         p.wait(lambda: p.prop('video-out-params'))
         hwnd = p.wait(lambda: window(p.proc.pid))
         time.sleep(.25)

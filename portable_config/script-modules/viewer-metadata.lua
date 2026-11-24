@@ -11,6 +11,9 @@ function M.read(path)
         for i=p,p+n-1 do v=v*256+data:byte(i) end
         return v
     end
+    local function orientation(value)
+        return ({[1]=0,[3]=180,[6]=90,[8]=270})[value]
+    end
     if data:sub(1,4)=='8BPS' and #data>=26 then
         result.height=be(15,4);result.width=be(19,4)
         result.bits=be(13,2)*be(23,2)
@@ -71,6 +74,27 @@ function M.read(path)
                 if marker==224 and data:sub(p+4,p+8)=='JFIF\0' and n>=16 then
                     local unit=data:byte(p+11)
                     if unit==1 or unit==2 then result.dpi=math.floor(be(p+12,2)*(unit==2 and 2.54 or 1)+.5) end
+                elseif marker==225 and data:sub(p+4,p+9)=='Exif\0\0' then
+                    local base,limit=p+10,math.min(#data,p+n+1)
+                    local little=data:sub(base,base+1)=='II'
+                    local function exif(at,bytes)
+                        if at<base or at+bytes-1>limit then return nil end
+                        local value=0
+                        for i=0,bytes-1 do value=value*256+data:byte(at+(little and bytes-1-i or i)) end
+                        return value
+                    end
+                    if (little or data:sub(base,base+1)=='MM') and exif(base+2,2)==42 then
+                        local offset=exif(base+4,4)
+                        local count=offset and exif(base+offset,2)
+                        if count and count<=4096 then
+                            for i=0,count-1 do
+                                local at=base+offset+2+i*12
+                                if exif(at,2)==274 and exif(at+2,2)==3 and exif(at+4,4)==1 then
+                                    result.rotate=orientation(exif(at+8,2));break
+                                end
+                            end
+                        end
+                    end
                 elseif (marker>=192 and marker<=195) and n>=8 then
                     result.height=be(p+5,2);result.width=be(p+7,2)
                     result.bits=data:byte(p+4)*data:byte(p+9)

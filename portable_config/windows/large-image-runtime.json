@@ -4,8 +4,8 @@
   "files": [
     {
       "name": "viewer-image-worker-v4.exe",
-      "bytes": 637248,
-      "sha256": "4d3ef8586085737d9e43a6c3bde150c71ba46fa630b058f6ae6e5ecca3234f3b"
+      "bytes": 723005,
+      "sha256": "d5cbf10c56eaddc575b5192a5b3ea90fc17bb86bbdcf7af91a7eed85b79c3cd8"
     },
     {
       "name": "libdeflate.dll",

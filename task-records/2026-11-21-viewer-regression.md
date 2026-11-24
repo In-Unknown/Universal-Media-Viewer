@@ -93,12 +93,82 @@ decoding on this machine.
   brightness exactly. Unit cases retain true seek gaps and separate cached
   islands, and reject invalid bounds/durations.
 
+## Follow-up: image startup and adjacent-file presentation
+
+The reported long-image startup reproduced as a visible 262x1872 window followed
+about 250 ms later by 790x1572. Native images still used delayed initial fitting;
+camera teardown also restored source-dependent scaling while the previous image
+was visible. Early layout initially used 100% DPI on this 200% desktop.
+
+Image preloading now prepares final geometry, native DPI and the camera before
+VO creation. Native and tiled inputs share unit native scale with aspect owned
+by their shaders. The old presentation survives loading; initial fit derives
+from each rendered frame. Saved EXIF rotations are normalized in decoded pixels,
+so the next source's rotation does not rotate/refit the preceding frame.
+Opaque and transparent images now share output-space coverage after ICC, using
+GPU-local source dimensions recorded in the same render operation.
+
+Validation on this Windows/D3D11 machine:
+
+- `image-window-transition.py --repeat 1`: 10 startups, 203 captured frames,
+  one visible size per run. The 790-wide long PNG/PSD/PSB/TIFF starts at 790x1572.
+  Native-image captures match settled endpoints; TIFF's 25 progressive loading
+  frames participate only in the window-size assertion.
+- 16 actual left/right actions across PNG, transparent PNG, three EXIF JPEG
+  rotations, PSD and PSB: 1260 captured frames, no distorted intermediate pose
+  or window resize. The pixel oracle allows up to 2 code values of error and
+  at most 0.2% differing canvas pixels, excluding chrome.
+- The user's two real detail-page TIFFs: four adjacent switches, independent
+  source-pixel reference error 0/255 in the checked interior region, no invalid
+  transition samples under the mip-aware oracle.
+- Wide/tall natural sizing and 70%/80% monitor caps pass. EXIF normalization,
+  user rotation and image-to-video restoration pass. Four video startup cases
+  plus switching and explicit geometry still pass.
+- OpenGL canvas remains [32,32,32] for untagged JPEG, P3 JPEG, ordinary RGBA and
+  P3 RGBA; D3D11 matches its native [49,49,49] canvas under the same test output
+  conditions. Photo interiors match native controls within 1/255 and five edge
+  positions within 2/255. No ICC/HDR disabling was added to production.
+- Camera unit tests pass for gpu-next/gpu. Rendered zoom/rotation trajectories
+  remain below 0.15 px residual in the measured cases.
+
+Test artifacts are generated under `portable_config/cache/runtime/`, not bundled
+as source. This follow-up does not resolve the separate maximize/fullscreen
+presentation limitation below. Other GPUs, mixed-DPI startup and mirrored EXIF
+orientations were not validated by this follow-up.
+
+## Follow-up: Explorer directory ordering
+
+Three independent causes were present: video opened in shuffle mode, native and
+adapted media used different discovery/sort paths, and neither consulted the
+actual Explorer view. The shared pre-adapter directory builder now uses a bounded
+read-only Explorer order query, or Windows natural filename order when no matching
+view is available. The current file keeps its identity and correct list index.
+Video defaults to list mode; audio's previous shuffle default and explicit mode
+choices are retained.
+
+`tests/explorer-playlist.py` passed against newly created test-only Explorer
+windows: natural fallback for PNG/PSD/TIFF and Chinese/numeric names, Explorer
+name ascending/descending and modified-date descending, and video descending
+with the first visible file at index 0. Real adjacent actions, shuffle opt-in and
+return to captured order, explicit multi-item lists and autocreate=no passed.
+`tests/adapter-playlist.py` also passed mixed NCM/MP3 opens at all three positions,
+next/previous, seek, automatic EOF advance, explicit singleton and disabled
+auto-discovery. No existing user Explorer window was sorted or closed.
+`tests/playlist-discovery.lua` verifies the 500 ms fallback, ignored late results,
+superseded-file cancellation, shutdown and explicit/disabled discovery guards.
+
+This is an opening-time snapshot of an ordinary matching filesystem view.
+Unavailable/slow Explorer queries fall back within 500 ms; virtual/search views,
+inactive tabs, and later sort changes are not live-synchronized.
+
 ## Reproduction entry points
 
 Use the original media as explicit test inputs; source files are not bundled.
 Python tests require their documented libraries (including Pillow/numpy).
 
 - `image-canvas-color.py`, `image-window-fit.py`, `image-zoom.lua`
+- `image-window-transition.py`
+- `explorer-playlist.py`, `playlist-discovery.lua`, `adapter-playlist.py`
 - `image-composite-source.py`, `content-identity.py`, `large-image-lifecycle.py`
 - `large-image-color.py`, `large-image-oracle.py`, `image-tile-interaction.py`
 - `image-tile-large-interaction.py`, `image-directory-handoff.py`

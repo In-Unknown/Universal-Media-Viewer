@@ -14,9 +14,10 @@ function M.cancel()
 end
 function M.reset() M.cancel();camera.reset();return camera.active end
 function M.actual_size() M.cancel();return camera.actual_size() end
-function M.start(image,d)
-    M.cancel();camera.stop()
-    if image then camera.start(d) end
+function M.start(image,d,params)
+    M.cancel()
+    if image then return camera.start(d,params) end
+    camera.stop()
 end
 function M.aspect() return camera.aspect() end
 function M.window_fit() return camera.window_fit() end
@@ -109,7 +110,9 @@ end
 mp.observe_property('video-out-params','native',function(_,p)
     if camera.rotation_changed(p) then M.cancel() end
 end)
-local function cleanup(event) M.cancel();camera.stop(camera.is_stream() or (event and event.reason=='quit')) end
+-- The VO still presents the previous image during demux/preload. Keep its
+-- complete presentation state until the next preloaded transaction replaces it.
+local function cleanup(event) M.cancel();camera.stop(true) end
 mp.register_event('start-file',cleanup)
 mp.register_event('end-file',cleanup)
 mp.register_event('shutdown',function() M.cancel();camera.stop(true) end)

@@ -1,14 +1,27 @@
 -- gpu-next's native zoom rounds source crops and destination rectangles.
 -- Keep those fixed and transform the original image in a resizable MAIN hook.
 local M={active=false,z=0}
+local function set_property(key,value)
+    if mp.get_property(key)~=tostring(value) then mp.set_property(key,value) end
+end
+local function set_number(key,value)
+    if mp.get_property_number(key)~=value then mp.set_property_number(key,value) end
+end
 local shader=mp.find_config_file('shaders/viewer-image-transform.glsl')
 local prefix='viewer-image-transform/'
 local default_shader=shader
-local stream,stream_timer,stream_pending,stream_serial,texture_width,texture_height
+
+local stream,stream_timer,stream_pending,stream_serial
 local saved,original_opts,canvas,ratio,rotation,source_width,source_height
-local source_alpha
-local origin_edge
-local motion_fps_override,motion_hz
+local origin_edge,auto_view
+local utils=require 'mp.utils'
+local poses,pose_serial={},0
+local view_path,view_identity
+local function source_identity(path)
+    local stat=path and utils.file_info(path)
+    return stat and tostring(stat.size)..':'..tostring(stat.mtime)
+end
+local motion_hz
 local debug_info=mp.get_property_native('user-data/viewer/debug-info',false)
 mp.observe_property('user-data/viewer/debug-info','bool',function(_,value) debug_info=value end)
 local properties={'keepaspect','video-unscaled','video-scale-x','video-scale-y','video-zoom','video-pan-x','video-pan-y','video-align-x','video-align-y','screenshot-sw','interpolation-preserve'}
@@ -23,40 +36,32 @@ function M.aspect() return ratio and ((rotation%180==90) and 1/ratio or ratio) e
 function M.window_fit()
     local aspect=M.aspect()
     if not aspect then return end
-    local constrained=math.max(9/16,math.min(16/9,aspect))
+    local constrained=math.max(9/20,math.min(20/9,aspect))
     local width,height=source_width,source_height
     if rotation%180==90 then width,height=height,width end
-    if aspect>16/9 then return constrained,height,.70,.80 end
-    if aspect<9/16 then return constrained,width/constrained,.70,.80 end
+    if aspect>20/9 then return constrained,height,.70,.80 end
+    if aspect<9/20 then return constrained,width/constrained,.70,.80 end
     return aspect
 end
 function M.geometry()
     if not M.active or not canvas then return end
     local aspect=M.aspect()
-    local crop=aspect>16/9 or aspect<9/16
+    local crop=aspect>20/9 or aspect<9/20
     local h=(crop and math.max or math.min)(canvas.h,canvas.w/aspect)*2^M.z
     return canvas.x+M.nx*canvas.w,canvas.y+M.ny*canvas.h,h*aspect,h
 end
 function M.bounds() return canvas end
 function M.is_stream() return stream~=nil end
+local motion=assert(loadfile(mp.find_config_file('script-modules/viewer-motion.lua')))()
 function M.end_motion()
-    if motion_fps_override~=nil then
-        mp.set_property_number('display-fps-override',motion_fps_override)
-        motion_fps_override,motion_hz=nil,nil
-    end
+    motion.present(false);motion_hz=nil
 end
 function M.begin_motion()
-    if motion_hz then return motion_hz end
-    motion_hz=mp.get_property_number('display-fps',60)
-    if not motion_hz or motion_hz<20 or motion_hz>500 then motion_hz=60 end
-    motion_fps_override=mp.get_property_number('display-fps-override',0)
-    -- mpv's manual-redraw limiter waits a full interval when a redraw arrives
-    -- early, on top of the swapchain's vsync. Give it headroom during motion;
-    -- the real display/swapchain still paces presentation. Never retain this
-    -- nominal-rate override for video playback or a settled image.
-    mp.set_property_number('display-fps-override',math.min(1000,math.max(240,motion_hz*4)))
+    motion_hz=motion_hz or motion.rate()
+    motion.present(true)
     return motion_hz
 end
+
 local function publish()
     if not M.active or not canvas then return end
     local cx,cy,w,h=M.geometry()
@@ -66,21 +71,39 @@ local function publish()
     elseif rotation==180 then x,y=1-x,1-y
     elseif rotation==270 then x,y,sx,sy=1-y,x,sy,sx end
     local opts=mp.get_property_native('glsl-shader-opts',{}) or {}
-    if not stream then opts[prefix..'source_alpha']=source_alpha end
+    local before=utils.format_json(opts)
     for key,value in pairs({center_x=x,center_y=y,span_x=sx,span_y=sy}) do
         opts[prefix..key]=string.format('%.12g',value)
     end
-    if stream then
-        for key,value in pairs({margin_left=canvas.x,margin_top=canvas.y,
-            margin_right=canvas.right,margin_bottom=canvas.bottom,
-            layout_width=canvas.w,layout_height=canvas.h}) do opts[prefix..key]=tostring(value) end
+    do
+        local left,top,right,bottom=canvas.x,canvas.y,canvas.right,canvas.bottom
+        local width,height=canvas.w,canvas.h
+        if rotation==90 then left,top,right,bottom=top,right,bottom,left;width,height=height,width
+        elseif rotation==180 then left,top,right,bottom=right,bottom,left,top
+        elseif rotation==270 then left,top,right,bottom=bottom,left,top,right;width,height=height,width end
+        for key,value in pairs({margin_left=left,margin_top=top,
+            margin_right=right,margin_bottom=bottom,
+            layout_width=width,layout_height=height}) do opts[prefix..key]=tostring(value) end
+        if not stream then
+            opts[prefix..'source_aspect']=tostring(ratio)
+            opts[prefix..'auto_view']=auto_view and '1' or '0'
+            opts[prefix..'image_rotation']=tostring(rotation)
+        end
     end
-    -- One property update publishes both axes and scale atomically.
-    mp.set_property_native('glsl-shader-opts',opts)
+    -- Avoid invalidating the GPU pipeline when the next image uses the same pose.
+    if utils.format_json(opts)~=before then mp.set_property_native('glsl-shader-opts',opts) end
     if stream then
         local cw,ch=canvas.w,canvas.h
         if rotation%180==90 then cw,ch=ch,cw end
         stream_pending=string.format('%.12g %.12g %.12g %.12g %d %d',x,y,sx,sy,cw,ch)
+    end
+    if view_path and mp.get_property('path')==view_path then
+        pose_serial=pose_serial+1
+        poses[view_path]={identity=view_identity,z=M.z,nx=M.nx,ny=M.ny,
+            auto_view=auto_view,origin_edge=origin_edge,rotation=rotation,serial=pose_serial}
+        local count,oldest=0,nil
+        for path,pose in pairs(poses) do count=count+1;if not oldest or pose.serial<poses[oldest].serial then oldest=path end end
+        if count>32 then poses[oldest]=nil end
     end
     if debug_info then
         mp.set_property_native('user-data/viewer/image-view',{z=M.z,x=cx,y=cy,w=w,h=h,
@@ -89,7 +112,7 @@ local function publish()
 end
 function M.apply(z,x,y)
     if not M.active or not canvas then return end
-    origin_edge=nil
+    origin_edge=nil;auto_view=false
     M.z=z;M.nx=(x-canvas.x)/canvas.w;M.ny=(y-canvas.y)/canvas.h
     publish()
 end
@@ -101,9 +124,10 @@ local function align_origin()
     else M.ny=h/(2*canvas.h) end
 end
 function M.reset()
+    auto_view=true
     M.z=0;M.nx=.5;M.ny=.5
     local aspect=M.aspect()
-    origin_edge=aspect and (aspect>16/9 and 'left' or (aspect<9/16 and 'top' or nil)) or nil
+    origin_edge=aspect and (aspect>20/9 and 'left' or (aspect<9/20 and 'top' or nil)) or nil
     align_origin()
     publish()
 end
@@ -125,6 +149,10 @@ function M.zoom_limits()
     local original=rotation%180==90 and source_width or source_height
     local actual=M.z+math.log(original/height)/math.log(2)
     local fit=M.z+math.log(math.min(canvas.h,canvas.w/M.aspect())/height)/math.log(2)
+    if stream and stream.vector then
+        local raster=rotation%180==90 and stream.width or stream.height
+        return math.min(-4,fit),M.z+math.log(raster/height)/math.log(2)
+    end
     return math.min(-4,fit),math.max(7,actual+7)
 end
 function M.layout(d)
@@ -132,29 +160,15 @@ function M.layout(d)
     canvas=viewport(d)
     canvas.right=d.w-canvas.x-canvas.w;canvas.bottom=d.h-canvas.y-canvas.h
     align_origin()
-    if stream then
-        -- Packet input is data, not a photo. Native crop/scale must never
-        -- depend on a previous window size: MAIN would then contain a cropped
-        -- packet, and replays could permanently corrupt the GPU page cache.
-        publish()
-        return
-    end
-    local w,h=texture_width or source_width,texture_height or source_height
-    if rotation%180==90 then w,h=h,w end
-    w=math.max(1,math.floor(w*(d.par or 1)))
-    -- Native unscaled sizes are integers. A fixed scale fills the canvas without
-    -- changing source display aspect/dimensions (which screenshots also use).
-    -- The 1/8 px bias survives float conversion, then truncates to the exact
-    -- integer canvas size in mpv's aspect.c; it is never animated.
-    mp.set_property_number('video-scale-x',(canvas.w+.125)/w)
-    mp.set_property_number('video-scale-y',(canvas.h+.125)/h)
+    -- The shader owns aspect and cropping. Let the native destination cover the
+    -- canvas directly. This also leaves tiled packets uncropped and unscaled.
     publish()
 end
 function M.stop(preserve_display)
     M.end_motion()
     if stream_timer then stream_timer:kill();stream_timer=nil end
     if preserve_display then return end
-    stream=nil;stream_pending=nil;texture_width=nil;texture_height=nil
+    stream=nil;stream_pending=nil
     if not M.active then return end
     M.active=false
     local shaders={}
@@ -163,7 +177,7 @@ function M.stop(preserve_display)
     end
     mp.set_property_native('glsl-shaders',shaders)
     local opts=mp.get_property_native('glsl-shader-opts',{}) or {}
-    for _,key in ipairs({'center_x','center_y','span_x','span_y','source_alpha','audit_pages','margin_left','margin_top','margin_right','margin_bottom','layout_width','layout_height'}) do opts[prefix..key]=original_opts[prefix..key] end
+    for _,key in ipairs({'center_x','center_y','span_x','span_y','source_alpha','source_aspect','auto_view','image_rotation','audit_pages','margin_left','margin_top','margin_right','margin_bottom','layout_width','layout_height'}) do opts[prefix..key]=original_opts[prefix..key] end
     mp.set_property_native('glsl-shader-opts',opts)
     local next_stream=mp.get_property_native('user-data/viewer/image-stream',{})
     for _,key in ipairs(properties) do
@@ -173,22 +187,40 @@ function M.stop(preserve_display)
         end
     end
     canvas=nil;ratio=nil;M.z=0;origin_edge=nil
+    -- Fully leaving image mode releases the retained hybrid. It can be evicted
+    -- while video/audio plays; a later ordinary image starts from its template.
+    shader=default_shader;prefix='viewer-image-transform/'
     mp.set_property_native('user-data/viewer/image-view',{})
 end
-function M.start(d)
-    M.stop()
+function M.start(d,params)
+    -- Validate before touching retained display state. A failed early start can
+    -- be retried when decoded parameters become available.
+    local p=params or mp.get_property_native('video-out-params')
+    if not p or not p.dw or not p.dh or p.dw<=0 or p.dh<=0 or (p.rotate or 0)%90~=0 then return false end
+    if (mp.get_property('current-vo') or mp.get_property('vo'))~='gpu-next' then M.stop();return false end
+    local was_active=M.active
+    local previous_shader=shader
+    M.stop(true)
     stream=mp.get_property_native('user-data/viewer/image-stream',{})
     if not stream.active then stream=nil end
-    shader=stream and stream.shader or default_shader
-    prefix=stream and (stream.shader_prefix..'/') or 'viewer-image-transform/'
+    -- A hybrid shader can render either its cached tile image or ordinary
+    -- source pixels, selected by the current GPU frame, not the load event.
+    shader=stream and stream.shader or shader or default_shader
+    local namespace=shader:match('([^/\\]+)%.glsl$')..'/'
+    prefix=stream and namespace or (shader~=default_shader and namespace..'native_' or namespace)
+    if previous_shader~=shader then
+        local opts=mp.get_property_native('glsl-shader-opts',{}) or {}
+        local old=previous_shader:match('([^/\\]+)%.glsl$')..'/'..(previous_shader~=default_shader and 'native_' or '')
+        for _,key in ipairs({'center_x','center_y','span_x','span_y','source_aspect','auto_view','image_rotation','margin_left','margin_top','margin_right','margin_bottom','layout_width','layout_height'}) do
+            if opts[old..key] then opts[namespace..'native_'..key]=opts[old..key] end
+        end
+        mp.set_property_native('glsl-shader-opts',opts)
+    end
     -- DYNAMIC uniforms require libplacebo. Other VOs retain the native path.
-    if not shader or mp.get_property('current-vo')~='gpu-next' then return false end
-    local p=mp.get_property_native('video-out-params')
-    if not p or not p.dw or not p.dh or p.dh<=0 or (p.rotate or 0)%90~=0 then return false end
+    if not shader then return false end
     source_width,source_height=p.dw,p.dh
     if stream then
-        texture_width,texture_height=stream.atlas_width,stream.atlas_height
-        source_width,source_height=stream.width,stream.height
+        source_width,source_height=stream.logical_width or stream.width,stream.logical_height or stream.height
         local last,consumer_ready
         stream_serial=0
         stream_timer=mp.add_periodic_timer(1/60,function()
@@ -214,38 +246,52 @@ function M.start(d)
             end
         end)
     end
-    source_alpha=(p.alpha=='straight' or p.alpha=='premul') and '1' or '0'
     ratio=source_width/source_height;rotation=(p.rotate or 0)%360
-    saved={};for _,key in ipairs(properties) do saved[key]=mp.get_property(key) end
-    if stream then for key,value in pairs(stream.restore_geometry or {}) do saved[key]=value end end
-    original_opts=mp.get_property_native('glsl-shader-opts',{}) or {}
-    M.active=true;M.z=0;M.nx=.5;M.ny=.5
+    if not M.active then
+        saved={};for _,key in ipairs(properties) do saved[key]=mp.get_property(key) end
+        original_opts=mp.get_property_native('glsl-shader-opts',{}) or {}
+    end
+    if stream and not was_active then for key,value in pairs(stream.restore_geometry or {}) do saved[key]=value end end
+    M.active=true;M.z=0;M.nx=.5;M.ny=.5;auto_view=true;origin_edge=nil
     -- An unpaused still image otherwise reuses libplacebo's old rendered frame
     -- after uniform updates. mpv's screenshot path renders separately and hides
     -- this failure. Invalidate that cache on updates so the window also animates.
-    mp.set_property('interpolation-preserve','no')
-    mp.set_property('video-unscaled',stream and 'no' or 'yes')
-    if stream then
-        mp.set_property('keepaspect','no')
-        mp.set_property_number('video-scale-x',1)
-        mp.set_property_number('video-scale-y',1)
-    end
+    set_property('interpolation-preserve','no')
+    set_property('video-unscaled','no')
+    set_property('keepaspect','no')
+    set_number('video-scale-x',1)
+    set_number('video-scale-y',1)
     -- Copy/save image commands need source pixels, not the viewport transform.
     -- Software video captures bypass GPU hooks. Restore the user's setting on exit.
-    mp.set_property('screenshot-sw',stream and 'no' or 'yes')
-    for _,key in ipairs({'video-zoom','video-pan-x','video-pan-y','video-align-x','video-align-y'}) do mp.set_property_number(key,0) end
+    set_property('screenshot-sw',stream and 'no' or 'yes')
+    for _,key in ipairs({'video-zoom','video-pan-x','video-pan-y','video-align-x','video-align-y'}) do set_number(key,0) end
+    view_path=mp.get_property('path');view_identity=source_identity(view_path)
+    local pose=poses[view_path]
+    if pose and pose.identity==view_identity and pose.rotation==rotation then
+        M.z,M.nx,M.ny=pose.z,pose.nx,pose.ny
+        auto_view,origin_edge=pose.auto_view,pose.origin_edge
+    else
+        M.z=0;M.nx=.5;M.ny=.5;auto_view=true
+        local aspect=M.aspect()
+        origin_edge=aspect and (aspect>20/9 and 'left' or (aspect<9/20 and 'top' or nil)) or nil
+    end
+    -- Publish once: fit followed by restored zoom can present a wrong-size frame.
     M.layout(d)
-    M.reset()
-    local shaders=mp.get_property_native('glsl-shaders',{}) or {}
+    local shaders={}
+    for _,path in ipairs(mp.get_property_native('glsl-shaders',{}) or {}) do
+        if path~=previous_shader or path==shader then shaders[#shaders+1]=path end
+    end
     local installed=false
     for _,path in ipairs(shaders) do if path==shader then installed=true end end
-    if not installed then table.insert(shaders,1,shader);mp.set_property_native('glsl-shaders',shaders) end
+    if not installed then table.insert(shaders,1,shader) end
+    if previous_shader~=shader or not installed then mp.set_property_native('glsl-shaders',shaders) end
     return true
 end
 function M.rotation_changed(p)
-    if not M.active or not p or p.rotate==nil or p.rotate%360==rotation then return false end
+    if not M.active or not p then return false end
+    if p.rotate==nil or p.rotate%360==rotation then return false end
     if p.rotate%90~=0 then M.stop();return true end
-    rotation=p.rotate%360;M.z=0;M.nx=.5;M.ny=.5
+    rotation=p.rotate%360;M.reset()
     M.layout(mp.get_property_native('osd-dimensions'))
     return true
 end

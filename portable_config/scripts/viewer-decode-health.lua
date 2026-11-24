@@ -172,19 +172,25 @@ local function cancel()
     path=nil;offset=0;bins={};masks={};coverage={};gaps={};finished=false;failed=false;staging=false
     state={status='unknown',runs={}};publish()
 end
-local function begin()
+local function begin(input)
     if not helper or mp.get_property_native('user-data/viewer/mode')~='video' then return end
     local file=mp.get_property('path','');if file:match('^%a[%w+.-]*://') then return end
     if not file:match('^%a:[/\\]') then file=utils.join_path(mp.get_property('working-directory',''),file) end
     local stat=utils.file_info(file);if not stat then return end
-    signature=file..':'..stat.size..':'..stat.mtime..':health-v8'
+    if not input then
+        local token=generation
+        media_source.prepare(file,function(resolved)
+            if token==generation and resolved then begin(resolved) end
+        end)
+        return
+    end
+    signature=file..':'..stat.size..':'..stat.mtime..':health-v9-content'
     local h=5381;for i=1,#signature do h=bit.tobit(h*33+signature:byte(i)) end
     local id=string.format('%08x',tonumber(ffi.cast('uint32_t',h)))
     local length=kernel.MultiByteToWideChar(65001,0,cache,-1,nil,0)
     local wide=ffi.new('wchar_t[?]',length);kernel.MultiByteToWideChar(65001,0,cache,-1,wide,length)
     shell.SHCreateDirectoryExW(nil,wide,nil)
     cached_path=utils.join_path(cache,id..'.jsonl');path=cached_path;offset=0;bins={}
-    local input=media_source.input(file);if not input then return end
     state={status='scanning',duration=mp.get_property_number('duration',0),scanned=0,source=file,input=input,evidence=path,runs={}}
     manifest=path..'.source';local f=io.open(manifest,'rb');local prior=f and f:read('*a');if f then f:close() end
     if prior==signature and utils.file_info(path) then finished=true;read();return end

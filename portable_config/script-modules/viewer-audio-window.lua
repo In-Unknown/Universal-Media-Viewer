@@ -6,6 +6,7 @@ return function(native)
     local M={active=false};local pending
     function M.update()
         local hwnd=native.handle();if not hwnd then return end
+        if mp.get_property_native('window-minimized',false) then return end
         local expanded=mp.get_property_native('fullscreen',false) or mp.get_property_native('window-maximized',false)
         policy.viewer_audio_window_mode(hwnd,M.active and not expanded and 1 or 0)
         if M.active and not expanded then policy.viewer_audio_window_fit(hwnd) end
@@ -18,7 +19,7 @@ return function(native)
         M.active=active
         M.update();M.schedule()
     end
-    for _,p in ipairs({'osd-dimensions','display-hidpi-scale','fullscreen','window-maximized','window-minimized'}) do
+    for _,p in ipairs({'display-hidpi-scale','fullscreen','window-maximized'}) do
         mp.observe_property(p,'native',function() if M.active then M.schedule() end end)
     end
     mp.register_event('shutdown',function() M.active=false;M.update() end)

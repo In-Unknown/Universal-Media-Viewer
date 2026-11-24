@@ -1,13 +1,9 @@
 -- File facts only. No renderer, output device, cache or per-frame counters.
 local utils=require 'mp.utils'
 local source=assert(loadfile(mp.find_config_file('script-modules/viewer-media-source.lua')))()
+local content=assert(loadfile(mp.find_config_file('script-modules/viewer-content.lua')))()
 local M={}
 local function container(path,format)
-    local ext=(path:gsub('%?.*$',''):match('%.([^./\\]+)$') or ''):lower()
-    local names={mp4='MP4',m4v='MP4',m4a='M4A',mov='QuickTime',qt='QuickTime',
-        mkv='Matroska',mka='Matroska',webm='WebM',avi='AVI',mpg='MPEG-PS',mpeg='MPEG-PS',
-        ts='MPEG-TS',m2ts='MPEG-TS',mts='MPEG-TS',rm='RealMedia',rmvb='RealMedia',
-        wmv='ASF / Windows Media',asf='ASF',flv='FLV',ogv='Ogg',ogg='Ogg',mp3='MP3',flac='FLAC',wav='WAVE'}
     local file=io.open(path,'rb')
     local head=file and file:read(64) or '';if file then file:close() end
     if head:sub(5,8)=='ftyp' then
@@ -24,10 +20,9 @@ local function container(path,format)
     if head:sub(1,4)=='\026\069\223\163' then return head:find('webm',1,true) and 'WebM' or 'Matroska' end
     local detected={avi='AVI',mpeg='MPEG-PS',mpegts='MPEG-TS',asf='ASF / Windows Media',flv='FLV',ogg='Ogg',flac='FLAC',mp3='MP3',wav='WAVE',rm='RealMedia'}
     if detected[format] then return detected[format] end
-    if names[ext] then return names[ext] end
     if format=='matroska,webm' then return 'Matroska' end
     if format=='mov,mp4,m4a,3gp,3g2,mj2' then return 'MP4 / QuickTime 容器' end
-    return ext~='' and ext:upper() or format
+    return content.label(path,format)
 end
 local function bitrate(value)
     if not value or value<=0 then return nil end
@@ -36,8 +31,8 @@ end
 function M.read()
     local sections,current={},nil
     local function section(title) current={title=title,rows={}};sections[#sections+1]=current end
-    local function row(key,value)
-        if value~=nil and value~='' then current.rows[#current.rows+1]={key=key,value=tostring(value)} end
+    local function row(key,value,link)
+        if value~=nil and value~='' then current.rows[#current.rows+1]={key=key,value=tostring(value),link=link} end
     end
     local path=mp.get_property('path','')
     if not path:match('^%a[%w+.-]*://') and not path:match('^%a:[/\\]') and not path:match('^[/\\]') then
@@ -115,7 +110,7 @@ function M.read()
     for _,tag in ipairs(tags) do
         if normalized[tag[1]] then if not any then section('标签');any=true end;row(tag[2],normalized[tag[1]]) end
     end
-    section('位置');row(file and '本地路径' or '来源地址',path)
+    section('位置');row(file and '本地路径' or '来源地址',path,file and file.is_file and path or nil)
     return sections
 end
 return M

@@ -7,6 +7,16 @@ local function command(text,...) return action(text,cmd('no-osd',...)) end
 local function submenu(text,children) return {text=text,children=children} end
 local function bool(name) return mp.get_property_native(name,false) end
 local function toggle(text,name) return action(text,cmd('no-osd','cycle',name),nil,bool(name)) end
+local function flatten()
+    return submenu('展平文件列表',function()
+        local enabled=bool('user-data/viewer/flatten-folders')
+        local scope=mp.get_property_native('user-data/viewer/flatten-scope','current')
+        return {
+            action('从当前展平',cmd('script-message-to','viewer_playlist','toggle-flatten','current'),nil,enabled and scope=='current'),
+            action('从父目录展平',cmd('script-message-to','viewer_playlist','toggle-flatten','parent'),nil,enabled and scope=='parent'),
+        }
+    end)
+end
 local function helper(mode)
     mp.set_property_native('user-data/viewer/native-dialog-open',true)
     local resultpath=paths.file(string.format('mpv-open-%d-%d.json',mp.get_property_number('pid'),mp.get_time()*1000000))
@@ -48,6 +58,7 @@ local function root()
         action('上一首',cmd('script-message-to','viewer_audio','previous')),
         action('下一首',cmd('script-message-to','viewer_audio','next')),
         action('播放列表 / 搜索',cmd('script-message-to','viewer_audio','toggle-playlist'),'Ctrl+F'),
+        flatten(),
         action('均衡器',cmd('script-message-to','viewer_audio','equalizer')),
         action('音频信息',cmd('script-message-to','viewer_audio','toggle-info'),'I'),
         toggle('静音','mute'),
@@ -65,6 +76,7 @@ local function root()
         command('上一张图片','script-message-to','viewer_playback','adjacent','-1'),
         command('下一张图片','script-message-to','viewer_playback','adjacent','1'),
         action('查找 / 选择图片',cmd('script-binding','select/select-playlist')),
+        flatten(),
         command('顺时针旋转','cycle-values','video-rotate','90','180','270','0'),
         action('放大图片',cmd('script-message-to','viewer_ui','zoom-center',.16)),
         action('缩小图片',cmd('script-message-to','viewer_ui','zoom-center',-.16)),
@@ -77,12 +89,13 @@ local function root()
     } end
     return {
         action(bool('pause') and '播放' or '暂停',cmd('no-osd','cycle','pause'),'空格'),
+        flatten(),
         submenu('打开',function() return {action('打开媒体文件…',function() helper('open') end),action('加载字幕…',function() helper('subtitle') end),command('停止播放','stop')} end),
         submenu('播放列表',function() return {
             action('搜索 / 选择播放项目',cmd('script-binding','select/select-playlist')),
             command('上一个文件','script-message-to','viewer_playback','adjacent','-1'),command('下一个文件','script-message-to','viewer_playback','adjacent','1'),
             action('循环列表',cmd('cycle-values','loop-playlist','inf','no'),nil,mp.get_property('loop-playlist')~='no'),
-            command('打乱顺序','playlist-shuffle')} end),
+            command('打乱顺序','script-message-to','viewer_playback','shuffle')} end),
         submenu('播放控制',function()
             local rates={};for _,v in ipairs({.5,.75,1,1.25,1.5,2,3}) do rates[#rates+1]=action(v..'×',cmd('no-osd','set','speed',v),nil,mp.get_property_number('speed')==v) end
             return {submenu('播放速度',function() return rates end),command('后退 5 秒','seek',-5,'relative+exact'),command('前进 5 秒','seek',5,'relative+exact'),

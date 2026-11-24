@@ -1,5 +1,6 @@
 -- Shared typography and soft depth cues. Coordinates are physical OSD pixels.
 local M={sizes={16,20,26,36}}
+local scroll_cache,scroll_keys={},{}
 function M.font(size,scale)
     scale=scale or 1;local value=size/scale;local best=M.sizes[1]
     for _,n in ipairs(M.sizes) do if math.abs(n-value)<math.abs(best-value) then best=n end end
@@ -61,7 +62,32 @@ function M.fade_content(a,start,b,top,bottom,depth)
 end
 function M.scroll(a,b,position,maximum,s)
     if not b or maximum<=0 or b.w<=0 or b.h<=0 then return end
+    -- Scroll position only changes which edges are visible. The 48 contour
+    -- paths themselves are stationary; keep their exact ASS bytes across ticks.
+    local key=table.concat({b.x,b.y,b.w,b.h,s,position>0 and 1 or 0,position<maximum-.5 and 1 or 0,#a.text>0 and 1 or 0},':')
+    if b.card then key=key..':'..table.concat({b.card.x,b.card.y,b.card.w,b.card.h,b.card.r},':') end
+    local cached=scroll_cache[key]
+    if cached then a:append(cached);return end
+    local start=#a.text
     local depth=math.min(18*s,b.h/4)
+    if b.card then
+        -- Full-width panel shadows fade vertically only. A vector card clip
+        -- preserves the actual corner silhouette without leaving side gutters.
+        local c=b.card;local path=require('mp.assdraw').ass_new()
+        path:round_rect_cw(c.x,c.y,c.x+c.w,c.y+c.h,c.r,c.r)
+        for _,edge in ipairs({{position>0,b.y,1},{position<maximum-.5,b.y+b.h,-1}}) do
+            if edge[1] then for i=0,math.ceil(depth)-1 do
+                local t=1-(i+.5)/depth;local opacity=.18*t*t*(3-2*t)
+                local y1=edge[2]+edge[3]*i;local y2=edge[2]+edge[3]*math.min(depth,i+1)
+                a:new_event();a:pos(0,0);a:an(7)
+                a:append(string.format('{\\clip(4,%s)\\bord0\\shad0\\1c&H000000&\\1a&H%02X&}',path.text,math.floor(255*(1-opacity)+.5)))
+                a:draw_start();a:rect_cw(b.x,math.min(y1,y2),b.x+b.w,math.max(y1,y2));a:draw_stop()
+            end end
+        end
+        scroll_cache[key]=a.text:sub(start+1);scroll_keys[#scroll_keys+1]=key
+        if #scroll_keys>16 then scroll_cache[table.remove(scroll_keys,1)]=nil end
+        return
+    end
     local fade=math.min(32*s,b.w/2)
     local function smooth(t) return t*t*(3-2*t) end
     for _,edge in ipairs({{position>0,b.y},{position<maximum-.5,b.y+b.h}}) do
@@ -81,5 +107,7 @@ function M.scroll(a,b,position,maximum,s)
             a:draw_start();a:round_rect_cw(b.x+inset,edge[2]-reach,b.x+b.w-inset,edge[2]+reach,radius,radius);a:draw_stop()
         end end
     end
+    scroll_cache[key]=a.text:sub(start+1);scroll_keys[#scroll_keys+1]=key
+    if #scroll_keys>16 then scroll_cache[table.remove(scroll_keys,1)]=nil end
 end
 return M

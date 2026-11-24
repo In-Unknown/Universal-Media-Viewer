@@ -13,13 +13,20 @@ local function cancel()
     for id in pairs(M.jobs) do mp.abort_async_command(id) end
     M.jobs={};M.running=0
 end
+local function prepare_input(item)
+    if M.input or M.input_generation==M.generation then return end
+    local token=M.generation;M.input_generation=token
+    source.prepare(item.path,function(input)
+        if token==M.generation then M.input=input;if not input then M.errors=M.errors+1 end end
+    end)
+end
 function M.set(item,release)
     local t=mp.get_property_native('current-tracks/audio') or {}
-    if M.path==item.path and M.audio_id==t.id then M.duration=item.duration or M.duration;return end
+    if M.path==item.path and M.audio_id==t.id then M.duration=item.duration or M.duration;prepare_input(item);return end
     cancel()
     for _,t in pairs(M.tiles) do if release then release(t.path) end;os.remove(t.path) end
     M.path=item.path;M.duration=item.duration or 0;M.tiles={};M.rate=48000;M.errors=0;M.span=15;grid_key=nil;viewport=nil
-    M.input=item.input or source.input(item.path)
+    M.input=item.input or source.byte_input(item.path);prepare_input(item)
     M.target_step=nil;M.target_height=nil
     M.audio_id=t.id;M.has_audio=t.id~=nil;M.audio_index=tonumber(t['ff-index'])
     M.rate=tonumber(t['demux-samplerate']) or 48000
@@ -84,7 +91,7 @@ local function request(index,spec,changed)
     M.jobs[id]=true
 end
 function M.ensure(position,changed,release,bounds)
-    if not M.path or M.duration<=0 or not M.has_audio or not tools.available() then return end
+    if not M.path or not M.input or M.duration<=0 or not M.has_audio or not tools.available() then return end
     M.position=position
     if bounds and bounds.w and bounds.w>0 then viewport=bounds end
     local spec={samples=math.max(1,math.floor(viewport and M.rate*2*M.span/math.floor(viewport.w) or M.rate/32)),

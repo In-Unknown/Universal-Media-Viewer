@@ -1,4 +1,4 @@
-// Native merged/scanline image readers. Production uses the resident pyramid
+// Native merged/scanline image readers. Production uses bounded RAM/disk pyramids
 // and GPU page transport in image-tile-cache.h; legacy ROI code remains below.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -89,12 +89,17 @@ static void atomicText(const fs::path& path,const std::string& text){
 class Reader {
 public:
     int w=0,h=0;bool hdr=false,hasAlpha=false,nativeHalf=false;std::string primaries="bt.709";virtual ~Reader()=default;
+    bool vector=false;double logicalWidth=0,logicalHeight=0;
+    virtual void renderTile(int,int,int,int,void*){throw std::runtime_error("Not a vector reader");}
     virtual void rows(int y,int n,std::vector<Pixel>& out)=0;
     virtual void packedRows(int y,int n,void* dst){
         std::vector<Pixel> p;rows(y,n,p);auto f=(float*)dst;int channels=hasAlpha?4:3;
         for(size_t i=0;i<p.size();++i)memcpy(f+i*channels,&p[i],channels*sizeof(float));
     }
 };
+#ifdef VIEWER_VECTOR
+#include "image-vector-reader.h"
+#endif
 class ExrReader:public Reader {
     Imf::InputFile input;Imath::Box2i box;Imath::M44f matrix;bool transform=false;
 public:
@@ -194,7 +199,13 @@ public:
 static std::unique_ptr<Reader> reader(const fs::path& p){
     std::ifstream f(p,std::ios::binary);unsigned char magic[4]{};f.read((char*)magic,4);
     if(magic[0]==0x76&&magic[1]==0x2f&&magic[2]==0x31&&magic[3]==1)return std::make_unique<ExrReader>(p);
-    return std::make_unique<TiffReader>(p);
+    if((magic[0]=='I'&&magic[1]=='I'&&(magic[2]==42||magic[2]==43)&&magic[3]==0)||
+       (magic[0]=='M'&&magic[1]=='M'&&magic[2]==0&&(magic[3]==42||magic[3]==43)))return std::make_unique<TiffReader>(p);
+#ifdef VIEWER_VECTOR
+    return std::make_unique<SvgReader>(p);
+#else
+    throw std::runtime_error("Image content is neither EXR nor TIFF");
+#endif
 }
 struct Level {int w,h,step;fs::path path;};
 struct CacheLease {
