@@ -1,0 +1,398 @@
+"""Build verified portable/source ZIPs and an Inno Setup installer, then optionally upload."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import zipfile
+from datetime import datetime, timezone
+from pathlib import Path, PurePosixPath
+
+ROOT = Path(__file__).resolve().parents[1]
+DIST = ROOT / "release" / "dist"
+EXCLUDE_SOURCE_SUFFIXES = {
+    ".exe", ".dll", ".com", ".lib", ".a", ".o", ".obj", ".pdb",
+    ".ilk", ".pyc", ".zip", ".7z", ".rar", ".msi", ".msix",
+    ".pdf", ".cur", ".ttf", ".otf", ".dat",
+}
+EXCLUDE_RUNTIME_SUFFIXES = {".c", ".cpp", ".h", ".cs", ".o", ".obj", ".pdb", ".ilk", ".lib", ".a", ".po", ".ps", ".upp", ".rst"}
+FFMPEG_REL = PurePosixPath("portable_config/windows/ffmpeg")
+
+
+def git(*args: str) -> str:
+    return subprocess.check_output(["git", *args], cwd=ROOT, text=True).strip()
+
+
+def tracked_paths() -> set[PurePosixPath]:
+    data = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
+    paths = {PurePosixPath(os.fsdecode(item)) for item in data.split(b"\0") if item}
+    # Include the release recipe in a local build before its first commit.
+    paths.update(PurePosixPath("release") / name for name in
+                 ("build_release.py", "installer.iss", "README.md", "languages/ChineseSimplified.isl"))
+    return paths
+
+
+def source_path(path: PurePosixPath) -> bool:
+    parts = path.parts
+    if not parts or parts[0] == "task-records" or parts[:2] == ("release", "dist"):
+        return False
+    if parts[:2] in (("portable_config", "cache"), ("portable_config", "watch_later")):
+        return False
+    if path.suffix.lower() in EXCLUDE_SOURCE_SUFFIXES:
+        return False
+    if path.suffix.lower() in {".png", ".ico", ".jpg", ".jpeg", ".webp"}:
+        return parts[:2] == ("portable_config", "icons")
+    return True
+
+
+def runtime_path(path: PurePosixPath) -> bool:
+    parts = path.parts
+    if not parts or parts[0] in {"native", "task-records", "release"}:
+        return False
+    if len(parts) == 1:
+        return path.suffix.lower() in {".exe", ".dll", ".com", ".bat", ".md"}
+    if parts[0] != "portable_config" or len(parts) < 2:
+        return False
+    if parts[1] in {"cache", "tests", "watch_later"}:
+        return False
+    if path.suffix.lower() in {".c", ".cpp", ".h", ".cs"}:
+        return False
+    if parts[1] == "icons" and path.suffix.lower() in {".py", ".cjs"}:
+        return False
+    if parts[1] == "windows":
+        if len(parts) > 2 and parts[2] == "ffmpeg-headers":
+            return False
+        if path.suffix.lower() in EXCLUDE_RUNTIME_SUFFIXES:
+            return False
+        if path.name.startswith(("build-", "test-")) and path.suffix.lower() in {".py", ".ps1"}:
+            return False
+    if path.suffix.lower() in {".pyc", ".obj", ".pdb", ".ilk"}:
+        return False
+    return path.name != "VIEWER-ARCHITECTURE.md"
+
+
+def local_file(path: PurePosixPath) -> Path:
+    candidate = ROOT.joinpath(*path.parts)
+    if not candidate.is_file() or candidate.is_symlink() or candidate.is_junction():
+        raise RuntimeError(f"Missing or linked release input: {path}")
+    return candidate
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def verified_media_tools() -> set[PurePosixPath]:
+    manifest = json.loads((ROOT / "portable_config/windows/media-tools.json").read_text(encoding="utf-8"))
+    paths = set()
+    for entry in manifest["files"]:
+        rel = FFMPEG_REL / "bin" / entry["name"]
+        file = local_file(rel)
+        if file.stat().st_size != entry["bytes"] or sha256(file).lower() != entry["sha256"].lower():
+            raise RuntimeError("Pinned media tool hash mismatch; run ensure-media-tools.ps1")
+        paths.add(rel)
+    for name in ("LICENSE", "README.txt"):
+        paths.add(FFMPEG_REL / name)
+    return paths
+
+
+def validate_runtime(paths: set[PurePosixPath]) -> None:
+    required = {
+        PurePosixPath("mpv.exe"), PurePosixPath("portable_config/mpv.conf"),
+        PurePosixPath("portable_config/scripts/viewer-dependencies.lua"),
+        PurePosixPath("portable_config/windows/ensure-media-tools.ps1"),
+        PurePosixPath("portable_config/windows/install-shell.ps1"),
+        PurePosixPath("portable_config/windows/install-media-source.ps1"),
+        PurePosixPath("portable_config/windows/cover-worker.exe"),
+    }
+    policy = json.loads((ROOT / "portable_config/windows/shell-policy.json").read_text(encoding="utf-8"))
+    required.update(PurePosixPath("portable_config/windows") / policy[key] for key in
+                    ("iconProviderPath", "thumbnailProviderPath", "svgProviderPath"))
+    required.add(PurePosixPath("portable_config/windows/Icaros-3.3.6/64-bit/IcarosThumbnailProvider.dll"))
+    missing = required - paths
+    if missing:
+        raise RuntimeError("Required runtime files absent: " + ", ".join(map(str, sorted(missing))))
+    for rel in required:
+        file = local_file(rel)
+        if file.suffix.lower() in {".exe", ".dll"} and file.open("rb").read(2) != b"MZ":
+            raise RuntimeError(f"Not a Windows executable: {rel}")
+
+
+def stage_files(stage: Path, paths: set[PurePosixPath], version: str, commit: str, clean: bool) -> None:
+    manifest = {"version": version, "base_commit": commit, "working_tree_clean": clean, "files": {}}
+    for rel in sorted(paths):
+        source = local_file(rel)
+        destination = stage.joinpath(*rel.parts)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, destination)
+        manifest["files"][str(rel)] = {"bytes": source.stat().st_size, "sha256": sha256(source)}
+    (stage / "RELEASE-MANIFEST.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def make_zip(stage: Path, destination: Path, prefix: str, epoch: int) -> None:
+    stamp = datetime.fromtimestamp(max(epoch, 315532800), timezone.utc)
+    date_time = (min(stamp.year, 2107), stamp.month, stamp.day, stamp.hour, stamp.minute, stamp.second)
+    with zipfile.ZipFile(destination, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6, allowZip64=True) as archive:
+        for file in sorted(stage.rglob("*")):
+            if not file.is_file():
+                continue
+            rel = file.relative_to(stage).as_posix()
+            info = zipfile.ZipInfo(prefix + "/" + rel, date_time=date_time)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            with file.open("rb") as source, archive.open(info, "w", force_zip64=True) as output:
+                shutil.copyfileobj(source, output, 1024 * 1024)
+
+
+def find_iscc() -> Path:
+    candidates = [os.environ.get("ISCC_PATH"), shutil.which("ISCC.exe"), shutil.which("iscc")]
+    for parent in (os.environ.get("LOCALAPPDATA"), os.environ.get("ProgramFiles(x86)"), os.environ.get("ProgramFiles")):
+        if parent:
+            candidates.append(str(Path(parent) / "Programs" / "Inno Setup 6" / "ISCC.exe"))
+            candidates.append(str(Path(parent) / "Inno Setup 6" / "ISCC.exe"))
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file():
+            return Path(candidate)
+    raise RuntimeError("Inno Setup 6 is required (winget install --id JRSoftware.InnoSetup -e)")
+
+
+def validate_native_build() -> str:
+    """Publishing must use the currently verified native runtime, not a stale EXE."""
+    stage = ROOT / "portable_config/cache/native-build/core-scene-build-runtime"
+    validation_file, manifest_file = stage / "validation.json", stage / "runtime-manifest.json"
+    if not validation_file.is_file() or not manifest_file.is_file():
+        # deploy-runtime.py creates this state only after checking the complete
+        # validation suite and all staged hashes. Keep the exact installed
+        # hashes as a durable attestation when disposable build cache is gone.
+        state_file = ROOT / ".local-recovery/native-presentation/current.json"
+        if not state_file.is_file():
+            raise RuntimeError("Native build verification and deployment state are missing")
+        state = json.loads(state_file.read_text(encoding="utf-8"))
+        files = state.get("files", [])
+        if not state.get("active") or not files or not any(item.get("path") == "mpv.exe" for item in files):
+            raise RuntimeError("Native deployment state is incomplete")
+        for item in files:
+            relative = Path(item["path"])
+            installed = (ROOT / relative).resolve()
+            if relative.is_absolute() or ".." in relative.parts or not installed.is_relative_to(ROOT.resolve()):
+                raise RuntimeError("Unsafe native deployment path")
+            if not installed.is_file() or installed.is_symlink() or sha256(installed) != item["installed_sha256"]:
+                raise RuntimeError("Deployed runtime differs from its validated installation state")
+        return "validated-deployment-state"
+    validation = json.loads(validation_file.read_text(encoding="utf-8-sig"))
+    manifest = json.loads(manifest_file.read_text(encoding="utf-8-sig"))
+    if validation["executable_sha256"] != sha256(ROOT / "mpv.exe"):
+        raise RuntimeError("Deployed mpv.exe differs from the verified build")
+    if validation["manifest_sha256"] != sha256(manifest_file):
+        raise RuntimeError("Native runtime manifest differs from verification")
+    required = {"test-scene-core", "test-scene-color", "test-viewer-scenes", "test-scene-transitions",
+                "test-compositor", "test-viewer-ui", "test-viewer-ui --scroll-only",
+                "test-zoom-cadence", "test-info-switch-cadence", "test-startup-focus"}
+    completed = {entry["test"] for entry in validation["tests"]}
+    if not required.issubset(completed):
+        raise RuntimeError("Native verification suite is incomplete")
+    for entry in manifest["files"]:
+        name = entry["name"]
+        if Path(name).name != name or Path(name).suffix.lower() not in {".exe", ".dll"}:
+            raise RuntimeError("Invalid native runtime manifest entry")
+        if sha256(ROOT / name) != entry["sha256"]:
+            raise RuntimeError("Installed native runtime differs from verification")
+    return "native-build-validation"
+
+
+def installer(stage: Path, output: Path, version: str, base: str) -> Path:
+    iscc = find_iscc()
+    template = ROOT / "release/installer.iss"
+    defines = {"Stage": str(stage), "Version": version, "OutputDir": str(output), "InstallerBase": base}
+    command = [str(iscc), *(f"/D{key}={value}" for key, value in defines.items()), str(template)]
+    subprocess.run(command, cwd=ROOT, check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    result = output / (base + ".exe")
+    if not result.is_file() or result.stat().st_size < 1024 * 1024:
+        raise RuntimeError("Inno Setup did not create the installer")
+    return result
+
+
+def api(method: str, url: str, token: str, data: bytes | None = None, content_type: str = "application/json") -> dict:
+    headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+               "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "mpv-viewer-release/1"}
+    if data is not None:
+        headers["Content-Type"] = content_type
+    request = urllib.request.Request(url, data=data, method=method, headers=headers)
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                body = response.read()
+                return json.loads(body) if body else {}
+        except urllib.error.HTTPError as exc:
+            if exc.code not in {429, 500, 502, 503, 504} or attempt == 3:
+                raise RuntimeError(f"GitHub API {method} returned HTTP {exc.code}") from exc
+        except urllib.error.URLError as exc:
+            if attempt == 3:
+                raise RuntimeError("GitHub API connection failed") from exc
+        time.sleep(2 ** attempt)
+    raise AssertionError("unreachable")
+
+
+def upload_asset(url: str, token: str, path: Path) -> None:
+    target = urllib.parse.urlsplit(url)
+    if target.scheme != "https" or target.hostname != "uploads.github.com":
+        raise RuntimeError("Unexpected GitHub release upload host")
+    for attempt in range(3):
+        try:
+            with path.open("rb") as stream:
+                request = urllib.request.Request(url, data=stream, method="POST", headers={
+                    "Authorization": "Bearer " + token,
+                    "Accept": "application/vnd.github+json",
+                    "X-GitHub-Api-Version": "2022-11-28",
+                    "Content-Type": "application/octet-stream",
+                    "Content-Length": str(path.stat().st_size),
+                    "User-Agent": "mpv-viewer-release/1",
+                })
+                with urllib.request.urlopen(request, timeout=240) as response:
+                    response.read()
+                    if response.status in {200, 201}:
+                        return
+                    raise RuntimeError(f"GitHub asset upload returned HTTP {response.status}")
+        except urllib.error.HTTPError as exc:
+            if exc.code not in {429, 500, 502, 503, 504}:
+                raise RuntimeError(f"GitHub asset upload returned HTTP {exc.code}") from exc
+        except (OSError, urllib.error.URLError) as exc:
+            if attempt == 2:
+                raise RuntimeError("GitHub asset upload connection failed") from exc
+        time.sleep(2 ** attempt)
+    raise RuntimeError("GitHub asset upload failed after retries")
+
+
+def github_token() -> str:
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token:
+        return token
+    environment = os.environ.copy()
+    environment["GIT_TERMINAL_PROMPT"] = "0"
+    environment["GCM_INTERACTIVE"] = "never"
+    result = subprocess.run(["git", "credential", "fill"], cwd=ROOT,
+                            input="protocol=https\nhost=github.com\n\n", capture_output=True,
+                            text=True, timeout=15, env=environment)
+    if result.returncode:
+        raise RuntimeError("GitHub credential manager has no noninteractive credential")
+    values = dict(line.split("=", 1) for line in result.stdout.splitlines() if "=" in line)
+    if not values.get("password"):
+        raise RuntimeError("GitHub credential manager returned no token")
+    return values["password"]
+
+
+def repository() -> str:
+    remote = git("config", "--get", "remote.origin.url")
+    match = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$", remote)
+    if not match:
+        raise RuntimeError("origin is not a GitHub repository; pass --repo owner/name")
+    return match.group(1)
+
+
+def upload(repo: str, tag: str, commit: str, assets: list[Path], publish: bool) -> None:
+    token = github_token()
+    base = f"https://api.github.com/repos/{repo}/releases"
+    try:
+        release = api("GET", base + "/tags/" + urllib.parse.quote(tag, safe=""), token)
+    except RuntimeError as exc:
+        if "HTTP 404" not in str(exc):
+            raise
+        body = ("Windows x64 发布包。\n\n"
+                "- 便携版：下载 `*-portable.zip`，解压后运行 `mpv.exe`。\n"
+                "- 安装版：下载 `*-setup.exe`，使用中文向导选择位置，安装 Windows 文件关联和卸载入口。\n"
+                "- `*-source.zip` 为单独整理的源码包；`SHA256SUMS.txt` 用于校验下载。\n\n"
+                "缺失的媒体组件会在启动时按锁定版本下载并校验。Windows 受保护的默认应用选择仍需在系统设置中确认。")
+        payload = {"tag_name": tag, "target_commitish": commit, "name": tag, "draft": not publish,
+                   "body": body}
+        release = api("POST", base, token, json.dumps(payload).encode("utf-8"))
+    existing = {item["name"] for item in release.get("assets", [])}
+    duplicate = existing.intersection(path.name for path in assets)
+    if duplicate:
+        raise RuntimeError("Release already contains matching assets; refusing to replace them")
+    upload_url = release["upload_url"].split("{", 1)[0]
+    for path in assets:
+        url = upload_url + "?" + urllib.parse.urlencode({"name": path.name})
+        upload_asset(url, token, path)
+        print("Uploaded", path.name)
+    if publish and release.get("draft"):
+        api("PATCH", base + "/" + str(release["id"]), token, b'{"draft":false}')
+    print("Release:", release["html_url"])
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", help="Release version, e.g. 1.0.0")
+    parser.add_argument("--output", type=Path, default=DIST)
+    parser.add_argument("--force", action="store_true", help="Overwrite local artifacts")
+    parser.add_argument("--upload", action="store_true", help="Upload artifacts to a GitHub Release")
+    parser.add_argument("--publish", action="store_true", help="Publish instead of leaving a draft release")
+    parser.add_argument("--tag", help="GitHub release tag; defaults to v<version>")
+    parser.add_argument("--repo", help="GitHub owner/name; defaults to origin")
+    args = parser.parse_args()
+    if args.publish and not args.upload:
+        parser.error("--publish requires --upload")
+    if args.upload and not args.version:
+        parser.error("Specify --version for a GitHub Release")
+    commit = git("rev-parse", "HEAD")
+    version = args.version or ("dev-" + commit[:10])
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}", version):
+        parser.error("Version contains unsupported characters")
+    if args.upload and git("status", "--porcelain"):
+        parser.error("Commit all source changes before uploading a release")
+    if args.upload:
+        print("Native provenance:", validate_native_build())
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    base = f"mpv-viewer-{version}-windows-x64"
+    portable = output / (base + "-portable.zip")
+    setup = output / (base + "-setup.exe")
+    source_zip = output / (f"mpv-viewer-{version}-source.zip")
+    sums = output / "SHA256SUMS.txt"
+    artifacts = [portable, setup, source_zip, sums]
+    if not args.force and any(path.exists() for path in artifacts):
+        parser.error("Output already exists; use --force to replace local artifacts")
+    tracked = tracked_paths()
+    runtime = {path for path in tracked if runtime_path(path)}
+    runtime.update(PurePosixPath(file.name) for file in ROOT.glob("*.dll") if file.is_file())
+    runtime.update(verified_media_tools())
+    validate_runtime(runtime)
+    source = {path for path in tracked if source_path(path)}
+    for path in source:
+        file = local_file(path)
+        if file.open("rb").read(2) == b"MZ":
+            raise RuntimeError(f"Compiled executable found in source export: {path}")
+    epoch = int(git("show", "-s", "--format=%ct", "HEAD"))
+    clean = not bool(git("status", "--porcelain"))
+    with tempfile.TemporaryDirectory(prefix="stage-", dir=output) as temporary:
+        work = Path(temporary)
+        runtime_stage, source_stage = work / "runtime", work / "source"
+        runtime_stage.mkdir(); source_stage.mkdir()
+        stage_files(runtime_stage, runtime, version, commit, clean)
+        stage_files(source_stage, source, version, commit, clean)
+        make_zip(runtime_stage, portable, f"mpv-viewer-{version}", epoch)
+        make_zip(source_stage, source_zip, f"mpv-viewer-{version}-source", epoch)
+        built = installer(runtime_stage, output, version, setup.stem)
+        assert built == setup
+    sums.write_text("".join(f"{sha256(path)}  {path.name}\n" for path in artifacts[:-1]), encoding="ascii")
+    for path in artifacts:
+        print(path.name, path.stat().st_size, "bytes")
+    if args.upload:
+        upload(args.repo or repository(), args.tag or "v" + version, commit, artifacts, args.publish)
+
+
+if __name__ == "__main__":
+    main()

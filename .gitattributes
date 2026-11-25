@@ -11,3 +11,22 @@ portable_config/windows/ffmpeg-headers/** -text whitespace=-trailing-space,-blan
 portable_config/windows/large-image-licenses/** -text whitespace=-trailing-space,-blank-at-eof
 # Upstream seven-character Markdown underlines are not conflict markers.
 portable_config/windows/large-image-licenses/libjpeg-turbo/README.md conflict-marker-size=32
+
+# Source archives omit compiled runtime files and local requirement captures.
+*.exe export-ignore
+*.dll export-ignore
+*.com export-ignore
+*.lib export-ignore
+*.a export-ignore
+*.o export-ignore
+*.obj export-ignore
+*.pdb export-ignore
+*.ilk export-ignore
+*.pdf export-ignore
+*.cur export-ignore
+*.ttf export-ignore
+*.otf export-ignore
+*.dat export-ignore
+task-records/** export-ignore
+# Preserve the official Inno Setup translation byte-for-byte.
+release/languages/*.isl -text whitespace=-trailing-space,-blank-at-eof

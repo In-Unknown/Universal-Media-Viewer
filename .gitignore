@@ -13,6 +13,7 @@ portable_config/tests/cadence/
 **/__pycache__/
 *.pyc
 .pytest_cache/
+/release/dist/
 
 # Superseded Shell images may remain locked until Explorer exits.
 /portable_config/windows/media-shell-v6.dll
