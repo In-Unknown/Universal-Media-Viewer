@@ -37,10 +37,17 @@ public:
     void text(const std::wstring& path,const wchar_t* name,const std::wstring& value){ensure(path,name,REG_SZ,reinterpret_cast<const BYTE*>(value.c_str()),DWORD((value.size()+1)*sizeof(wchar_t)));}
     void dword(const std::wstring& path,const wchar_t* name,DWORD value){ensure(path,name,REG_DWORD,reinterpret_cast<BYTE*>(&value),sizeof(value));}
     Result apply(const Policy& policy,const std::filesystem::path& directory){
-        auto root=directory.parent_path().parent_path();auto command=L"\""+(root/L"mpv.exe").wstring()+L"\" -- \"%1\"";
+        auto root=directory.parent_path().parent_path();auto command=L"\""+(root/L"umv.exe").wstring()+L"\" -- \"%1\"";
         for(const auto& id:policy.accepted){auto base=L"Software\\Classes\\"+id;text(base+L"\\shell\\open\\command",L"",command);text(base+L"\\DefaultIcon",L"",L"%1");text(base+L"\\shellex\\IconHandler",L"",policy.icon);}
         const std::wstring capabilities=L"Software\\mpv-viewer\\Capabilities";
-        text(L"Software\\RegisteredApplications",L"mpv Viewer",capabilities);text(capabilities,L"ApplicationName",L"mpv Viewer");text(capabilities,L"ApplicationDescription",L"Image, video and audio viewer");
+        text(L"Software\\RegisteredApplications",L"通用媒体视听器",capabilities);text(capabilities,L"ApplicationName",L"通用媒体视听器");text(capabilities,L"ApplicationDescription",L"Universal Media Viewer (UMV)");
+        HKEY registered=nullptr;
+        if(RegOpenKeyExW(HKEY_CURRENT_USER,L"Software\\RegisteredApplications",0,KEY_QUERY_VALUE|KEY_SET_VALUE,&registered)==ERROR_SUCCESS){
+            if(readValue(HKEY_CURRENT_USER,L"Software\\RegisteredApplications",L"mpv Viewer")==capabilities){
+                if(RegDeleteValueW(registered,L"mpv Viewer")==ERROR_SUCCESS)++result.changes;
+            }
+            RegCloseKey(registered);
+        }
         for(const auto& format:policy.formats){
             const auto& ext=format.first;const auto& kind=format.second;
             auto fileExt=L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\."+ext;
@@ -50,12 +57,12 @@ public:
             auto choice=readValue(HKEY_CURRENT_USER,fileExt+L"\\UserChoice",L"ProgId");
             auto cls=L"Software\\Classes\\."+ext;
             text(cls,L"",policy.progId);text(cls,L"PerceivedType",kind);text(cls,L"mpv-viewer-kind",kind);text(cls,L"TypeOverlay",L"");text(cls+L"\\OpenWithProgids",policy.progId.c_str(),L"");
-            text(L"Software\\Classes\\Applications\\mpv.exe\\SupportedTypes",(L"."+ext).c_str(),L"");text(capabilities+L"\\FileAssociations",(L"."+ext).c_str(),policy.progId);
+            text(L"Software\\Classes\\Applications\\umv.exe\\SupportedTypes",(L"."+ext).c_str(),L"");text(capabilities+L"\\FileAssociations",(L"."+ext).c_str(),policy.progId);
             auto thumbnail=policy.thumbnailFor(ext,kind,directory);
             for(const auto& base:{cls,L"Software\\Classes\\SystemFileAssociations\\."+ext}){text(base,L"TypeOverlay",L"");text(base+L"\\shellex\\IconHandler",L"",policy.icon);text(base+L"\\shellex\\"+policy.thumbnailInterface,L"",thumbnail);}
             wchar_t executable[32768]{};DWORD length=32768;
             HRESULT query=AssocQueryStringW(ASSOCF_NONE,ASSOCSTR_EXECUTABLE,(L"."+ext).c_str(),L"open",executable,&length);
-            if((!choice.empty()&&policy.accepted.find(choice)==policy.accepted.end())||FAILED(query)||_wcsicmp(executable,(root/L"mpv.exe").c_str()))result.defaults.push_back({ext,choice+L"|"+executable});
+            if((!choice.empty()&&policy.accepted.find(choice)==policy.accepted.end())||FAILED(query)||_wcsicmp(executable,(root/L"umv.exe").c_str()))result.defaults.push_back({ext,choice+L"|"+executable});
         }
         if(result.changes)SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST|SHCNF_FLUSHNOWAIT,nullptr,nullptr);
         return result;

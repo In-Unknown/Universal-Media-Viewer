@@ -31,8 +31,8 @@ void removeOwnedValue(const std::wstring& path,const wchar_t* name,const std::ws
 }
 void cleanupRemovedPlayer(const std::filesystem::path& dir,const associations::Policy* policy){
     const auto root=dir.parent_path().parent_path();
-    const auto command=L"\""+(root/L"mpv.exe").wstring()+L"\" -- \"%1\"";
-    removeOwnedValue(L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",L"mpv Viewer Associations",L"\""+(dir/L"media-association-guard.exe").wstring()+L"\" --watch");
+    const auto command=L"\""+(root/L"umv.exe").wstring()+L"\" -- \"%1\"";
+    removeOwnedValue(L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",L"UMV Associations",L"\""+(dir/L"media-association-guard.exe").wstring()+L"\" --watch");
     if(!policy||_wcsicmp(associations::readValue(HKEY_CURRENT_USER,L"Software\\Classes\\"+policy->progId+L"\\shell\\open\\command",L"").c_str(),command.c_str()))return;
     for(const auto& id:policy->accepted){
         auto base=L"Software\\Classes\\"+id;
@@ -42,6 +42,7 @@ void cleanupRemovedPlayer(const std::filesystem::path& dir,const associations::P
             removeOwnedValue(base+L"\\shellex\\IconHandler",L"",policy->icon);
         }
     }
+    removeOwnedValue(L"Software\\RegisteredApplications",L"通用媒体视听器",L"Software\\mpv-viewer\\Capabilities");
     removeOwnedValue(L"Software\\RegisteredApplications",L"mpv Viewer",L"Software\\mpv-viewer\\Capabilities");
     for(const auto& format:policy->formats){
         const auto& ext=format.first;const auto& kind=format.second;
@@ -61,7 +62,7 @@ void cleanupRemovedPlayer(const std::filesystem::path& dir,const associations::P
             removeOwnedValue(thumb,L"",policy->svgThumbnail);
         }
         removeOwnedValue(L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\."+ext,L"ProgId",policy->progId);
-        removeOwnedValue(L"Software\\Classes\\Applications\\mpv.exe\\SupportedTypes",(L"."+ext).c_str(),L"");
+        removeOwnedValue(L"Software\\Classes\\Applications\\umv.exe\\SupportedTypes",(L"."+ext).c_str(),L"");
         removeOwnedValue(L"Software\\mpv-viewer\\Capabilities\\FileAssociations",(L"."+ext).c_str(),policy->progId);
     }
     SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST|SHCNF_FLUSHNOWAIT,nullptr,nullptr);
@@ -102,7 +103,7 @@ struct Runner {
                 SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST|SHCNF_FLUSHNOWAIT,nullptr,nullptr);
                 for(const auto& ext:pending){
                     wchar_t executable[32768]{};DWORD size=32768;HRESULT query=AssocQueryStringW(ASSOCF_NONE,ASSOCSTR_EXECUTABLE,(L"."+ext).c_str(),L"open",executable,&size);
-                    if(SUCCEEDED(query)&&!_wcsicmp(executable,(dir.parent_path().parent_path()/L"mpv.exe").c_str())){repairState.blocked.erase(ext);++result.changes;++totalChanges;}
+                    if(SUCCEEDED(query)&&!_wcsicmp(executable,(dir.parent_path().parent_path()/L"umv.exe").c_str())){repairState.blocked.erase(ext);++result.changes;++totalChanges;}
                     else{for(const auto& item:result.defaults)if(item.first==ext)repairState.blocked[ext]=item.second;result.failures.push_back({L"."+ext,LONG(code?code:ERROR_RETRY),"Default backend verification failed"});}
                 }
             }
@@ -140,7 +141,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
     for(int i=0;i<3&&ok;++i)if(RegCreateKeyExW(HKEY_CURRENT_USER,paths[i],0,nullptr,0,KEY_NOTIFY,nullptr,&keys[i],nullptr)!=ERROR_SUCCESS)ok=false;
     if(ok){
         for(int i=0;i<3;++i)RegNotifyChangeKeyValue(keys[i],TRUE,REG_NOTIFY_CHANGE_NAME|REG_NOTIFY_CHANGE_LAST_SET,events[i+1],TRUE);
-        auto player=dir.parent_path().parent_path()/L"mpv.exe";ULONGLONG missingSince=0;
+        auto player=dir.parent_path().parent_path()/L"umv.exe";ULONGLONG missingSince=0;
         if(GetFileAttributesW(player.c_str())!=INVALID_FILE_ATTRIBUTES)runner.run();
         while(true){DWORD result=WaitForMultipleObjects(eventCount,events,FALSE,5000);if(result==WAIT_OBJECT_0||result==WAIT_FAILED)break;
             if(GetFileAttributesW(player.c_str())==INVALID_FILE_ATTRIBUTES){

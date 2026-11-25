@@ -113,7 +113,7 @@ static bool generate(const std::wstring &file){
     }
     if(!satisfied&&bestScore<0){
         auto temp=stem+L".mpv";CreateDirectoryW(temp.c_str(),nullptr);
-        auto mpv=base+L"\\..\\..\\mpv.exe";
+        auto mpv=base+L"\\..\\..\\umv.exe";
         run(mpv,{L"--no-config",L"--load-scripts=no",L"--no-audio",L"--cover-art-auto=no",L"--audio-file-auto=no",L"--sub-auto=no",L"--autocreate-playlist=no",L"--hwdec=no",L"--vo=image",L"--vo-image-format=png",L"--vo-image-outdir="+temp,L"--frames=1",L"--image-display-duration=0",L"--",input},4000);
         auto generated=temp+L"\\00000001.png";if(exists(generated)){MoveFileExW(generated.c_str(),candidate.c_str(),MOVEFILE_REPLACE_EXISTING);accept(L"mpv-software");}RemoveDirectoryW(temp.c_str());
     }

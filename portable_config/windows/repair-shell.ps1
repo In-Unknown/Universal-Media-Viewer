@@ -22,7 +22,7 @@ $guard=Join-Path $directory 'media-association-guard.exe'
 $restartGuard=$false
 try{
     $run=[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('Software\Microsoft\Windows\CurrentVersion\Run',$false)
-    if($run){try{$restartGuard=[string]$run.GetValue('mpv Viewer Associations') -eq ('"'+$guard+'" --watch')}finally{$run.Dispose()}}
+    if($run){try{$restartGuard=[string]$run.GetValue('UMV Associations') -eq ('"'+$guard+'" --watch')}finally{$run.Dispose()}}
     $stop=Start-Process -FilePath $guard -ArgumentList '--stop' -WindowStyle Hidden -Wait -PassThru
     $processes=@(Get-Process -Name media-association-guard -ErrorAction SilentlyContinue | Where-Object {$_.Path -eq $guard})
     if($processes.Count){$processes | Wait-Process -Timeout 10}
@@ -54,10 +54,10 @@ try{
     $report=[ordered]@{ok=$true;mode='manual';removed=$cleanup.removed;skipped=$cleanup.skipped}
     $report | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $folder 'repair-report.json') -Encoding UTF8
     Write-Output ('Repaired all supported formats. Removed obsolete entries: '+$cleanup.removed.Count+'.')
-    if($Interactive){Add-Type -AssemblyName System.Windows.Forms;[Windows.Forms.MessageBox]::Show('File associations and icons repaired.','mpv Viewer') | Out-Null}
+    if($Interactive){Add-Type -AssemblyName System.Windows.Forms;[Windows.Forms.MessageBox]::Show('File associations and icons repaired.','通用媒体视听器') | Out-Null}
 }catch{
     [pscustomobject]@{ok=$false;error=$_.Exception.Message} | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $folder 'repair-report.json') -Encoding UTF8
-    if($Interactive){Add-Type -AssemblyName System.Windows.Forms;[Windows.Forms.MessageBox]::Show($_.Exception.Message,'mpv Viewer repair failed') | Out-Null}
+    if($Interactive){Add-Type -AssemblyName System.Windows.Forms;[Windows.Forms.MessageBox]::Show($_.Exception.Message,'通用媒体视听器修复失败') | Out-Null}
     Write-Error $_;exit 1
 }finally{
     if($restartGuard){Start-Process -FilePath $guard -ArgumentList '--watch' -WindowStyle Hidden | Out-Null}

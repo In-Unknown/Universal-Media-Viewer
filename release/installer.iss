@@ -13,12 +13,12 @@
 
 [Setup]
 AppId={{54E48A37-9130-4F7B-9471-6541A2B793E8}
-AppName=mpv Viewer
+AppName=通用媒体视听器
 AppVersion={#Version}
-AppPublisher=mpv Viewer
+AppPublisher=UMV
 AppPublisherURL=https://github.com/In-Unknown/mpv-viewer
-DefaultDirName={localappdata}\Programs\mpv Viewer
-DefaultGroupName=mpv Viewer
+DefaultDirName={localappdata}\Programs\UMV
+DefaultGroupName=通用媒体视听器
 DisableDirPage=no
 WizardStyle=modern
 ShowLanguageDialog=no
@@ -30,7 +30,7 @@ OutputBaseFilename={#InstallerBase}
 Compression=lzma2/max
 SolidCompression=yes
 ChangesAssociations=yes
-UninstallDisplayIcon={app}\mpv.exe
+UninstallDisplayIcon={app}\umv.exe
 
 [Languages]
 Name: "chinesesimp"; MessagesFile: "languages\ChineseSimplified.isl"
@@ -39,10 +39,10 @@ Name: "chinesesimp"; MessagesFile: "languages\ChineseSimplified.isl"
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion uninsrestartdelete
 
 [Icons]
-Name: "{autoprograms}\mpv Viewer"; Filename: "{app}\mpv.exe"
+Name: "{autoprograms}\通用媒体视听器"; Filename: "{app}\umv.exe"
 
 [Tasks]
-Name: "maintainassociations"; Description: "将支持的媒体格式设为默认由 mpv Viewer 打开，并在登录后持续维护关联"; GroupDescription: "文件关联："
+Name: "maintainassociations"; Description: "将支持的媒体格式设为默认由通用媒体视听器打开，并在登录后持续维护关联"; GroupDescription: "文件关联："
 
 [UninstallRun]
 Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\portable_config\windows\install-association-guard.ps1"" -DisableAllUsers"; Flags: runhidden waituntilterminated
@@ -83,7 +83,7 @@ begin
     if not ExecAsOriginalUser(Shell, Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
       RaiseException('无法以当前登录用户身份启动文件关联维护程序。');
     if ResultCode <> 0 then
-      MsgBox('文件关联维护未能完成。请查看安装目录 portable_config\cache\associations\association-status.json；Windows 可能拒绝更改受保护的默认应用，此时请在系统“默认应用”中选择 mpv Viewer。', mbError, MB_OK);
+      MsgBox('文件关联维护未能完成。请查看安装目录 portable_config\cache\associations\association-status.json；Windows 可能拒绝更改受保护的默认应用，此时请在系统“默认应用”中选择通用媒体视听器。', mbError, MB_OK);
   end else begin
     if not SaveStringToFile(ExpandConstant('{app}\portable_config\windows\installation-mode.flag'), 'disabled', False) then
       RaiseException('无法记录关联维护选项。');

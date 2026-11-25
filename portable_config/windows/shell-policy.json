@@ -1,6 +1,6 @@
 {
   "progId": "io.mpv.file",
-  "acceptedProgIds": ["io.mpv.file", "io.mpv.image", "io.mpv.video", "io.mpv.audio", "mpv.exe", "Applications\\mpv.exe"],
+  "acceptedProgIds": ["io.mpv.file", "io.mpv.image", "io.mpv.video", "io.mpv.audio", "mpv.exe", "Applications\\mpv.exe", "umv.exe", "Applications\\umv.exe"],
   "iconHandler": "{4B7D7498-6034-44AC-A25B-2611E953BC74}",
   "thumbnailHandler": "{ADC48BB8-4AC5-40A2-B84D-132DC3E4B457}",
   "iconProviderPath": "media-shell-v11.dll",

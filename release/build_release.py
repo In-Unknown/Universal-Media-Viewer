@@ -62,7 +62,7 @@ def runtime_path(path: PurePosixPath) -> bool:
     if not parts or parts[0] in {"native", "task-records", "release"}:
         return False
     if len(parts) == 1:
-        return path.suffix.lower() in {".exe", ".dll", ".com", ".bat", ".md"}
+        return path.name not in {"mpv.exe", "mpv.com", "mpv-register.bat", "mpv-unregister.bat"} and path.suffix.lower() in {".exe", ".dll", ".com", ".bat", ".md"}
     if parts[0] != "portable_config" or len(parts) < 2:
         return False
     if parts[1] in {"cache", "tests", "watch_later"}:
@@ -147,7 +147,7 @@ def verified_vector_runtime() -> set[PurePosixPath]:
 
 def validate_runtime(paths: set[PurePosixPath]) -> None:
     required = {
-        PurePosixPath("mpv.exe"), PurePosixPath("portable_config/mpv.conf"),
+        PurePosixPath("umv.exe"), PurePosixPath("portable_config/mpv.conf"),
         PurePosixPath("portable_config/scripts/viewer-dependencies.lua"),
         PurePosixPath("portable_config/scripts/viewer-association-maintenance.lua"),
         PurePosixPath("portable_config/windows/ensure-media-tools.ps1"),
@@ -218,6 +218,8 @@ def find_iscc() -> Path:
 
 def validate_native_build() -> str:
     """Publishing must use the currently verified native runtime, not a stale EXE."""
+    if not (ROOT / "umv.exe").is_file() or sha256(ROOT / "umv.exe") != sha256(ROOT / "mpv.exe"):
+        raise RuntimeError("UMV entry point differs from the verified player build")
     stage = ROOT / "portable_config/cache/native-build/core-scene-build-runtime"
     validation_file, manifest_file = stage / "validation.json", stage / "runtime-manifest.json"
     if not validation_file.is_file() or not manifest_file.is_file():
@@ -358,7 +360,7 @@ def upload(repo: str, tag: str, commit: str, assets: list[Path], publish: bool) 
         if "HTTP 404" not in str(exc):
             raise
         body = ("Windows x64 发布包。\n\n"
-                "- 便携版：下载 `*-portable.zip`，解压后运行 `mpv.exe`；启动后后台维护当前用户的文件关联。删除主程序后，守护程序会清理仍由该目录拥有的注册项并退出。\n"
+                "- 便携版：下载 `*-portable.zip`，解压后运行 `umv.exe`；启动后后台维护当前用户的文件关联。删除主程序后，守护程序会清理仍由该目录拥有的注册项并退出。\n"
                 "- 安装版：下载 `*-setup.exe`，使用中文向导选择位置；默认启用文件关联维护，卸载时停止进程并处理资源管理器占用的文件。\n"
                 "- AI：PDF 兼容型按视窗矢量重绘；PostScript 型 AI/EPS 使用完整打包的 Ghostscript 运行时。\n"
                 "- `*-source.zip` 为单独整理的源码包；`SHA256SUMS.txt` 用于校验下载。\n\n"
@@ -404,10 +406,10 @@ def main() -> None:
         print("Native provenance:", validate_native_build())
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    base = f"mpv-viewer-{version}-windows-x64"
+    base = f"umv-{version}-windows-x64"
     portable = output / (base + "-portable.zip")
     setup = output / (base + "-setup.exe")
-    source_zip = output / (f"mpv-viewer-{version}-source.zip")
+    source_zip = output / (f"umv-{version}-source.zip")
     sums = output / "SHA256SUMS.txt"
     artifacts = [portable, setup, source_zip, sums]
     if not args.force and any(path.exists() for path in artifacts):
@@ -432,8 +434,8 @@ def main() -> None:
         runtime_stage.mkdir(); source_stage.mkdir()
         stage_files(runtime_stage, runtime, version, commit, clean)
         stage_files(source_stage, source, version, commit, clean)
-        make_zip(runtime_stage, portable, f"mpv-viewer-{version}", epoch)
-        make_zip(source_stage, source_zip, f"mpv-viewer-{version}-source", epoch)
+        make_zip(runtime_stage, portable, f"umv-{version}", epoch)
+        make_zip(source_stage, source_zip, f"umv-{version}-source", epoch)
         built = installer(runtime_stage, output, version, setup.stem)
         assert built == setup
     sums.write_text("".join(f"{sha256(path)}  {path.name}\n" for path in artifacts[:-1]), encoding="ascii")

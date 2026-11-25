@@ -3,7 +3,7 @@ import json,subprocess
 from pathlib import Path
 root=Path(__file__).resolve().parents[2]
 options=subprocess.check_output([
-    str(root/'mpv.exe'),'--config-dir='+str(root/'portable_config'),
+    str(root/'umv.exe'),'--config-dir='+str(root/'portable_config'),
     '--load-scripts=no','--script='+str(Path(__file__).with_name('export-media-formats.lua')),
     '--idle=yes','--vo=null','--ao=null','--force-window=no','--terminal=yes',
 ],text=True,encoding='utf-8',timeout=20,creationflags=subprocess.CREATE_NO_WINDOW)

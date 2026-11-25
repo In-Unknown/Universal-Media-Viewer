@@ -28,7 +28,7 @@ public static class MediaAssociationQuery {
  public static string Executable(string ext){uint size=32768;var output=new StringBuilder((int)size);return AssocQueryString(0,2,ext,"open",output,ref size)==0?output.ToString():"";}
 }
 '@
-$expected=Join-Path $root 'mpv.exe'
+$expected=Join-Path $root 'umv.exe'
 $results=@()
 foreach($ext in $Extensions){
     $before=[MediaAssociationQuery]::Executable('.'+$ext)

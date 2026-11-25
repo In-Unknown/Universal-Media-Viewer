@@ -13,4 +13,4 @@ foreach ($process in @(Get-Process -ErrorAction SilentlyContinue)) {
         # The process exited before it could be stopped.
     }
 }
-Write-Output "Stopped $stopped mpv Viewer processes before uninstall."
+Write-Output "Stopped $stopped UMV processes before uninstall."

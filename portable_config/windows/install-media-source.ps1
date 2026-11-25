@@ -22,7 +22,7 @@ if($Restore){
     }
 }else{
     if(!(Test-Path -LiteralPath (Join-Path $PSScriptRoot 'media-source.exe'))){throw 'Build media-source.exe first'}
-    $command='"'+(Join-Path $root 'mpv.exe')+'" -- "%1"'
+    $command='"'+(Join-Path $root 'umv.exe')+'" -- "%1"'
     $key=[Microsoft.Win32.Registry]::ClassesRoot.OpenSubKey('io.mpv.file\shell\open\command')
     $existing=if($key){$value=$key.GetValue('');$key.Dispose();$value}else{''}
     if($existing -and $existing -ne $command){throw "The registered mpv command differs from this installation: $existing"}
@@ -33,7 +33,7 @@ if($Restore){
     Set-SourceValue 'Software\Classes\.ncm' 'Content Type' 'audio/x-ncm'
     Set-SourceValue 'Software\Classes\.ncm' 'TypeOverlay' ''
     Set-SourceValue 'Software\Classes\.ncm\OpenWithProgids' 'io.mpv.file' ''
-    Set-SourceValue 'Software\Classes\Applications\mpv.exe\SupportedTypes' '.ncm' ''
+    Set-SourceValue 'Software\Classes\Applications\umv.exe\SupportedTypes' '.ncm' ''
     Set-SourceValue 'Software\mpv-viewer\Capabilities\FileAssociations' '.ncm' 'io.mpv.file'
     $policy=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'shell-policy.json') -Raw | ConvertFrom-Json
     $handlers=@{IconHandler=$policy.iconHandler}

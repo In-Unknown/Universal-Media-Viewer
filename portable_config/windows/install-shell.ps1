@@ -88,7 +88,7 @@ foreach($kind in @('image','video','audio')){
         Set-Value "Software\Classes\SystemFileAssociations\.$ext\shellex\IconHandler" '' $iconClsid
     }
 }
-foreach($prog in @('io.mpv.file','io.mpv.image','io.mpv.video','io.mpv.audio','mpv.exe','Applications\mpv.exe')){
+foreach($prog in @('io.mpv.file','io.mpv.image','io.mpv.video','io.mpv.audio','umv.exe','Applications\umv.exe')){
     Set-Value "Software\Classes\$prog\shellex\IconHandler" '' $iconClsid
     Set-Value "Software\Classes\$prog\DefaultIcon" '' '%1'
 }
@@ -127,16 +127,19 @@ Set-Value 'Software\Icaros' 'FrameThresh' 8 'DWord'
 Set-Value 'Software\Icaros' 'UseCoverArt' 1 'DWord'
 Set-Value 'Software\Icaros' 'Offset' 25 'DWord'
 Set-Value 'Software\Icaros' 'Cache' 0 'DWord'
-$command='"'+(Join-Path $root 'mpv.exe')+'" -- "%1"'
+$command='"'+(Join-Path $root 'umv.exe')+'" -- "%1"'
 $capability='Software\mpv-viewer\Capabilities'
-Set-Value 'Software\RegisteredApplications' 'mpv Viewer' $capability
-Set-Value $capability 'ApplicationName' 'mpv Viewer'
-Set-Value $capability 'ApplicationDescription' 'Image, video and audio viewer'
-Set-Value 'Software\Classes\Applications\mpv.exe\shell\open\command' '' $command
+Set-Value 'Software\RegisteredApplications' '通用媒体视听器' $capability
+$registered=$cu.OpenSubKey('Software\RegisteredApplications')
+if($registered){try{$legacy=[string]$registered.GetValue('mpv Viewer')}finally{$registered.Dispose()};if($legacy -eq $capability){Remove-Value 'Software\RegisteredApplications' 'mpv Viewer'}}
+Set-Value $capability 'ApplicationName' '通用媒体视听器'
+Set-Value $capability 'ApplicationDescription' 'Universal Media Viewer (UMV)'
+Set-Value 'Software\Classes\Applications\umv.exe\shell\open\command' '' $command
+Set-Value 'Software\Classes\io.mpv.file' '' '通用媒体视听器'
 foreach($kind in @('image','video','audio')){
     $prog="io.mpv.$kind"
     $ico='"'+(Join-Path $root "portable_config/icons/$kind.ico")+'",0'
-    Set-Value "Software\Classes\$prog" '' "mpv $kind"
+    Set-Value "Software\Classes\$prog" '' "UMV $kind"
     Set-Value "Software\Classes\$prog\DefaultIcon" '' $ico
     Set-Value "Software\Classes\$prog\shell\open\command" '' $command
     Set-Value "Software\Classes\$prog" 'NoOpenWith' ''
@@ -151,7 +154,7 @@ foreach($kind in @('image','video','audio')){
         Set-Value "$key\OpenWithProgids" 'io.mpv.file' ''
         Remove-Value "$key\OpenWithProgids" $prog
         Remove-Value "Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.$ext\OpenWithProgids" $prog
-        Set-Value 'Software\Classes\Applications\mpv.exe\SupportedTypes' ".$ext" ''
+        Set-Value 'Software\Classes\Applications\umv.exe\SupportedTypes' ".$ext" ''
         Set-Value "$capability\FileAssociations" ".$ext" 'io.mpv.file'
         # Preserve explicit choices for other applications. Repair requested
         # JPEG aliases below; existing mpv choices retain their shared ProgID.
@@ -167,7 +170,7 @@ foreach($kind in @('image','video','audio')){
         }
     }
 }
-foreach($prog in @('io.mpv.file','io.mpv.image','io.mpv.video','io.mpv.audio','mpv.exe','Applications\mpv.exe')){
+foreach($prog in @('io.mpv.file','io.mpv.image','io.mpv.video','io.mpv.audio','umv.exe','Applications\umv.exe')){
     Set-Value "Software\Classes\$prog\shellex\IconHandler" '' $iconClsid
     Set-Value "Software\Classes\$prog\DefaultIcon" '' '%1'
 }
