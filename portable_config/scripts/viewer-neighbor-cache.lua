@@ -4,6 +4,7 @@ local utils=require 'mp.utils'
 local source=assert(loadfile(mp.find_config_file('script-modules/viewer-media-source.lua')))()
 local content=assert(loadfile(mp.find_config_file('script-modules/viewer-content.lua')))()
 local tools=assert(loadfile(mp.find_config_file('script-modules/viewer-tools.lua')))()
+local region={tif=true,tiff=true,exr=true,ai=true,svg=true}
 local entries,positions={},{}
 local current,loaded,timer,running=nil,false,nil,nil
 local natural_advance=false
@@ -39,7 +40,7 @@ local function refresh()
     for path in pairs(keep) do
         local id=fingerprint(path)
         local detected=content.read(path)
-        if id and not (detected and (detected.format=='tif' or detected.format=='exr')) then
+        if id and not (detected and region[detected.format]) then
             local entry=entries[path]
             if not entry or entry.identity~=id then
                 if entry then positions[path]=nil end
@@ -86,6 +87,10 @@ mp.add_hook('on_load',10,function()
     current=not path:match('^%a[%w+.-]*://') and path or nil
     local e=current and entries[current]
     local resume=not natural_advance;natural_advance=false
+    -- A decoder hook can select a generated image, error canvas or tile stream.
+    -- Its demuxer options belong to that input and must travel with it.
+    local selected=mp.get_property('stream-open-filename','')
+    if selected~='' and selected~=mp.get_property('path','') then return end
     if not e or e.identity~=fingerprint(current) then return end
     -- Stream URLs remain source-identity-neutral; mpv still owns decoding.
     if e.ready and e.input and source.byte_input(current)==e.input

@@ -26,7 +26,20 @@ public:
         }
         gboolean hasW,hasH,hasBox;RsvgLength iw,ih;RsvgRectangle box;
         rsvg_handle_get_intrinsic_dimensions(document,&hasW,&iw,&hasH,&ih,&hasBox,&box);
-        if(hasW&&hasH){displayWidth=logicalWidth;displayHeight=logicalHeight;displayUnit="CSS px";}
+        if(hasW&&hasH&&iw.unit==ih.unit){
+            switch(iw.unit){
+            case RSVG_UNIT_PX:displayUnit="CSS px";break;
+            case RSVG_UNIT_IN:displayUnit="in";break;
+            case RSVG_UNIT_CM:displayUnit="cm";break;
+            case RSVG_UNIT_MM:displayUnit="mm";break;
+            case RSVG_UNIT_PT:displayUnit="pt";break;
+            case RSVG_UNIT_PC:displayUnit="pc";break;
+            default:break;
+            }
+            if(!displayUnit.empty()){displayWidth=iw.length;displayHeight=ih.length;}
+        }
+        if(displayUnit.empty()&&rsvg_handle_get_intrinsic_size_in_pixels(document,&displayWidth,&displayHeight))
+            displayUnit="CSS px";
         // All device geometry remains within Cairo's representable coordinate
         // range. Zoom limits in the viewer never exceed one screen pixel per
         // finest virtual pixel. Keep tile coordinates <=2047 so they remain

@@ -536,14 +536,16 @@ render=function()
         -- glyphs occupy roughly one third of the bar at this font-box ratio.
         local y=d.h-bottom/2;local fs=bottom*.50;local x=bottom*.30
         local count=string.format('%d / %d',image_index,image_total)
-        local countw=textwidth(count,fs)
+        local font_size=style.font(fs,s)
+        local countw=info_text.width(count,font_size)
         local countx=d.w-bw-bottom*.4
         local available=countx-countw-bottom*.4
         local parts={{value=metadata.format or ''}}
         if metadata.dimensions and metadata.dimensions~='' then parts[#parts+1]={icon='dimensions',value=metadata.dimensions} end
         parts[#parts+1]={icon='',value=metadata.size or ''}
         for i,part in ipairs(parts) do
-            local width=textwidth(part.value,fs)+(part.icon and bottom*.40+bottom*.40 or 0)
+            local advance=info_text.width(part.value,font_size)
+            local width=advance+(part.icon and bottom*.80 or 0)
             if x+width>available then break end
             if i>1 then x=x+bottom*.20;rect(a,x,y-bottom*.22,math.max(1,s*.7),bottom*.44,'454545');x=x+bottom*.20 end
             if part.icon then
@@ -552,7 +554,7 @@ render=function()
                 x=x+bottom*.40
             end
             label(a,x,y,fs,part.value,4,nil,available-x,'CCCCCC')
-            x=x+textwidth(part.value,fs)
+            x=x+advance
         end
         label(a,countx,y,fs,count,6,nil,nil,'CCCCCC')
         if mouse.hover and button_at(mouse.x,mouse.y)==4 then rect(a,d.w-bw,d.h-bottom,bw,bottom,'383838') end
