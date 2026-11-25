@@ -1,5 +1,7 @@
 # Windows 发布包
 
+程序图标按 `release/assets/app-icons/` 的编号 SVG 轮换：当前功能版本使用 `01.svg`，维修版本沿用。`build_app_icon.py` 生成多尺寸 ICO 并更新 `umv.exe` 图标资源；安装向导和开始菜单快捷方式使用同一 ICO。发布前会核对这三者与选中 SVG 的一致性。
+
 `build_release.py` 从当前工作树生成三个互不混淆的文件：
 
 - `*-portable.zip`：可直接解压运行的完整 Windows x64 目录。根目录的 `umv.exe` 是入口。启动后异步启用当前用户的关联守护程序并登记登录自启；删除该 `umv.exe` 后，守护程序会撤销仍由该目录拥有的自启和用户关联，再自行退出。随包携带经过 `media-tools.json` SHA-256 校验的 FFmpeg/ffprobe；启动脚本仍会检查它们，缺失时按锁定版本下载、校验并安装。

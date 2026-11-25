@@ -31,6 +31,7 @@ Compression=lzma2/max
 SolidCompression=yes
 ChangesAssociations=yes
 UninstallDisplayIcon={app}\umv.exe
+SetupIconFile={#Stage}\portable_config\icons\app.ico
 
 [Languages]
 Name: "chinesesimp"; MessagesFile: "languages\ChineseSimplified.isl"
@@ -39,7 +40,7 @@ Name: "chinesesimp"; MessagesFile: "languages\ChineseSimplified.isl"
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion uninsrestartdelete
 
 [Icons]
-Name: "{autoprograms}\通用媒体视听器"; Filename: "{app}\umv.exe"
+Name: "{autoprograms}\通用媒体视听器"; Filename: "{app}\umv.exe"; IconFilename: "{app}\portable_config\icons\app.ico"
 
 [Tasks]
 Name: "maintainassociations"; Description: "将支持的媒体格式设为默认由通用媒体视听器打开，并在登录后持续维护关联"; GroupDescription: "文件关联："

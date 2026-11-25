@@ -147,7 +147,8 @@ def verified_vector_runtime() -> set[PurePosixPath]:
 
 def validate_runtime(paths: set[PurePosixPath]) -> None:
     required = {
-        PurePosixPath("umv.exe"), PurePosixPath("portable_config/mpv.conf"),
+        PurePosixPath("umv.exe"), PurePosixPath("portable_config/icons/app.ico"),
+        PurePosixPath("portable_config/mpv.conf"),
         PurePosixPath("portable_config/scripts/viewer-dependencies.lua"),
         PurePosixPath("portable_config/scripts/viewer-association-maintenance.lua"),
         PurePosixPath("portable_config/windows/ensure-media-tools.ps1"),
@@ -218,8 +219,8 @@ def find_iscc() -> Path:
 
 def validate_native_build() -> str:
     """Publishing must use the currently verified native runtime, not a stale EXE."""
-    if not (ROOT / "umv.exe").is_file() or sha256(ROOT / "umv.exe") != sha256(ROOT / "mpv.exe"):
-        raise RuntimeError("UMV entry point differs from the verified player build")
+    subprocess.run([sys.executable, str(ROOT / "release/build_app_icon.py"), "--verify"],
+                   cwd=ROOT, check=True)
     stage = ROOT / "portable_config/cache/native-build/core-scene-build-runtime"
     validation_file, manifest_file = stage / "validation.json", stage / "runtime-manifest.json"
     if not validation_file.is_file() or not manifest_file.is_file():

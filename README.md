@@ -27,3 +27,7 @@ python release/build_release.py --version 0.1.0
 构建脚本生成便携 ZIP、中文安装 EXE、单独的源码 ZIP 和 SHA-256 校验文件。上传到 GitHub Release 需在源码已提交且运行时验证记录有效的工作树中指定 `--upload --publish`；可使用环境变量令牌或本机 Git 凭据管理器。
 
 本项目含第三方组件，其版权和许可证文件随对应运行包保存。播放器核心和 Shell 集成的来源、锁定版本及测试边界分别记录在 `native/mpv/BUILD.md`、`portable_config/windows/README.md` 和 `portable_config/VIEWER-ARCHITECTURE.md`。
+
+## 程序图标
+
+应用图标来自 `release/assets/app-icons/` 的 16 个编号 SVG。当前功能版本使用 `01.svg`；后续大的功能版本按编号轮换，维修版本沿用当前图标。运行 `python release/build_app_icon.py --index 1` 会生成 Windows 多尺寸图标，并将其写入 `umv.exe`；发布脚本会核对 EXE、ICO 与选中的 SVG 一致。媒体文件类型图标独立维护。
