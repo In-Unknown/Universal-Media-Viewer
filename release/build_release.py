@@ -316,7 +316,7 @@ def upload(repo: str, tag: str, commit: str, assets: list[Path], publish: bool) 
                 "- 安装版：下载 `*-setup.exe`，使用中文向导选择位置，安装 Windows 文件关联和卸载入口。\n"
                 "- `*-source.zip` 为单独整理的源码包；`SHA256SUMS.txt` 用于校验下载。\n\n"
                 "缺失的媒体组件会在启动时按锁定版本下载并校验。Windows 受保护的默认应用选择仍需在系统设置中确认。")
-        payload = {"tag_name": tag, "target_commitish": commit, "name": tag, "draft": not publish,
+        payload = {"tag_name": tag, "target_commitish": commit, "name": tag, "draft": True,
                    "body": body}
         release = api("POST", base, token, json.dumps(payload).encode("utf-8"))
     existing = {item["name"] for item in release.get("assets", [])}
