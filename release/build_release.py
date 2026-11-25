@@ -355,11 +355,22 @@ def repository() -> str:
 def upload(repo: str, tag: str, commit: str, assets: list[Path], publish: bool) -> None:
     token = github_token()
     base = f"https://api.github.com/repos/{repo}/releases"
+    release = None
     try:
         release = api("GET", base + "/tags/" + urllib.parse.quote(tag, safe=""), token)
     except RuntimeError as exc:
         if "HTTP 404" not in str(exc):
             raise
+        # GitHub's tag endpoint can omit draft releases. Check drafts before
+        # creating a new release for the same tag.
+        page = 1
+        while release is None:
+            candidates = api("GET", base + f"?per_page=100&page={page}", token)
+            release = next((item for item in candidates if item.get("tag_name") == tag), None)
+            if release is not None or len(candidates) < 100:
+                break
+            page += 1
+    if release is None:
         body = ("Windows x64 发布包。\n\n"
                 "- 便携版：下载 `*-portable.zip`，解压后运行 `umv.exe`；启动后后台维护当前用户的文件关联。删除主程序后，守护程序会清理仍由该目录拥有的注册项并退出。\n"
                 "- 安装版：下载 `*-setup.exe`，使用中文向导选择位置；默认启用文件关联维护，卸载时停止进程并处理资源管理器占用的文件。\n"
