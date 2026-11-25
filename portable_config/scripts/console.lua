@@ -1,3 +1,4 @@
+local viewer_scene=assert(loadfile(mp.find_config_file('script-modules/viewer-scene.lua')))()
 -- Copyright (C) 2019 the mpv developers
 --
 -- Permission to use, copy, modify, and/or distribute this software for any
@@ -17,6 +18,7 @@ local utils = require "mp.utils"
 local assdraw = require "mp.assdraw"
 local viewport=assert(loadfile(mp.find_config_file('script-modules/viewer-viewport.lua')))()
 local command_help=assert(loadfile(mp.find_config_file('script-modules/viewer-command-help.lua')))()
+local command_layout=assert(loadfile(mp.find_config_file('script-modules/viewer-console-layout.lua')))()
 local language=assert(loadfile(mp.find_config_file("script-modules/viewer-console-language.lua")))()
 
 local function detect_platform()
@@ -98,6 +100,7 @@ local histories_to_save = {}
 local MAX_LOG_LINES = 10000
 local log_buffers = {}
 local log_offset = 0
+local follow_log_tail = true
 local key_bindings = {}
 local global_margins = { t = 0, b = 0 }
 local input_caller
@@ -105,6 +108,7 @@ local input_caller_handler
 local keep_open = false
 
 local completion_buffer = {}
+local command_scroll_area
 local dim_completions = false
 local selected_completion_index
 local completion_pos
@@ -351,9 +355,28 @@ local function command_viewport()
     return top,math.max(top,bottom),mode
 end
 
+local command_metrics={}
+local command_gradient={}
 local function get_line_height()
     if selectable_items then
         return opts.font_size * (1 + opts.gap)
+    end
+
+    if input_caller=='commands' then
+        local w,h=get_scaled_osd_dimensions()
+        local font=get_font() or ''
+        local key=table.concat({w,h,font,opts.font_size,opts.border_size},':')
+        if command_metrics.key~=key then
+            width_overlay.res_x,width_overlay.res_y=w,h
+            local prefix='{\\an7\\pos(0,0)\\q2\\bord0\\shad0\\fs'..opts.font_size..'\\fn'..font..'}'
+            width_overlay.data=prefix..'国Ag'
+            local one=width_overlay:update()
+            width_overlay.data=prefix..'国Ag\\N国Ag'
+            local two=width_overlay:update()
+            local advance=(two.y1 and one.y1) and (two.y1-two.y0)-(one.y1-one.y0) or opts.font_size*1.4
+            command_metrics={key=key,height=math.ceil(math.max(opts.font_size,advance)+opts.border_size*2+2)}
+        end
+        return command_metrics.height
     end
 
     return opts.font_size
@@ -393,7 +416,7 @@ local function calculate_max_lines()
         available = math.floor((height-get_margin_y()-opts.padding*2-1.5*get_line_height())/get_item_height())
         return math.max(1, math.min(5, available))
     end
-    return available
+    return math.max(0,available)
 end
 
 local function calculate_max_item_width()
@@ -765,6 +788,7 @@ end
 local function print_to_terminal()
     -- Clear the log after closing the console.
     if not open then
+        command_scroll_area=nil
         if osd_msg_active then
             mp.osd_message("")
         end
@@ -856,6 +880,7 @@ render = function()
     local item_height = get_item_height()
     local max_lines = calculate_max_lines()
     local view_top,view_bottom,view_mode=command_viewport()
+    local command_console=input_caller=='commands' and not selectable_items
 
     local x, y, alignment, clipping_coordinates
     if selectable_items and not searching_history then
@@ -887,24 +912,37 @@ render = function()
             horizontal=horizontal_offset*scale, query=line, matches=#matches,
         })
     end
-    local command_audio=input_caller=='commands' and view_mode=='audio'
+    local command_background=input_caller=='commands'
     local gradient_top
-    if command_audio then
+    local scale=scale_factor()
+    if command_background then
         local height=math.min(view_bottom-view_top,math.max(6*line_height,(view_bottom-view_top)*.45))
         gradient_top=view_bottom-height
         -- Bottom is dark; the upper edge reaches fully transparent. The footer
         -- is outside this drawing and the same canvas clip used by the text.
-        for i=0,127 do
-            local alpha=math.floor(255-210*(i/127)^1.4+.5)
-            ass:new_event();ass:pos(0,0);ass:an(7)
-            ass:append(string.format('{\\bord0\\shad0\\1c&H000000&\\1a&H%02X&}',alpha))
-            ass:draw_start();ass:rect_cw(0,gradient_top+height*i/128,osd_w,gradient_top+height*(i+1)/128);ass:draw_stop()
+        local key=table.concat({osd_w,gradient_top,height,scale},':')
+        if command_gradient.key~=key then
+            local background=assdraw.ass_new()
+            for i=0,127 do
+                local alpha=math.floor(255-210*(i/127)^1.4+.5)
+                -- Adjacent bands meet on physical pixel boundaries, avoiding
+                -- anti-aliased hairline gaps at fractional UI scales.
+                local a=math.floor((gradient_top+height*i/128)*scale+.5)/scale
+                local b=math.floor((gradient_top+height*(i+1)/128)*scale+.5)/scale
+                if b>a then
+                    background:new_event();background:pos(0,0);background:an(7)
+                    background:append(string.format('{\\bord0\\blur0\\shad0\\1c&H000000&\\1a&H%02X&}',alpha))
+                    background:draw_start();background:rect_cw(0,a,osd_w,b);background:draw_stop()
+                end
+            end
+            command_gradient={key=key,data=background.text}
         end
+        ass:append(command_gradient.data)
     end
-    local scale=scale_factor()
-    mp.set_property_native('user-data/viewer/console-layout',{top=view_top*scale,bottom=view_bottom*scale,
-        input_y=y*scale,mode=view_mode,z=command_audio and 6000 or (selectable_items and 2000 or 0),
-        gradient_top=gradient_top and gradient_top*scale or nil})
+    local console_layout={top=view_top*scale,bottom=view_bottom*scale,
+        input_y=y*scale,mode=view_mode,z=command_background and 6000 or (selectable_items and 2000 or 0),
+        gradient_top=gradient_top and gradient_top*scale or nil}
+    command_scroll_area=nil
     local font = get_font()
     -- Use the same blur value as the rest of the OSD. 288 is the OSD's
     -- PlayResY.
@@ -935,20 +973,27 @@ render = function()
                    "{\\p0}"
     local before_cur = ass_escape(line:sub(1, cursor - 1))
     local after_cur = ass_escape(line:sub(cursor))
+    if command_console then
+        local before,after=command_layout.input(line:sub(1,cursor-1),line:sub(cursor),prompt,
+            osd_w-x-get_margin_x(),measure_item)
+        before_cur,after_cur=ass_escape(before),ass_escape(after)
+    end
 
     local log_ass = ""
     local log_buffer = log_buffers[id] or {}
-    log_offset = math.max(math.min(log_offset, #log_buffer - 1), 0)
+    log_offset = math.max(command_console and log_offset or math.min(log_offset, #log_buffer - 1), 0)
     local last = #log_buffer - log_offset
     local first = math.max(last - math.min(max_lines, #log_buffer) + 1, 1)
-    for i = first, last do
+    for i = first, command_console and 0 or last do
         log_ass = log_ass .. style .. log_buffer[i].style ..
                   ass_escape(log_buffer[i].text) .. "\\N"
     end
 
     local completion_ass = ""
     local structured_rows
-    if completion_buffer[1] and not selectable_items then
+    local completion_top,completion_bottom
+    if command_console then mp.set_property_native('user-data/viewer/command-completions',{}) end
+    if completion_buffer[1] and not selectable_items and max_lines>0 then
         -- Estimate how many characters fit in one line
         -- Even with bottom-left anchoring,
         -- libass/ass_render.c:ass_render_event() subtracts --osd-margin-x from
@@ -961,9 +1006,14 @@ render = function()
 
         local rows
         if input_caller=='commands' and command_help.context(line:sub(1,(completion_pos or 1)-1)) then
-            rows=command_help.draw(ass,completion_buffer,x,y,osd_w-x-get_margin_x(),max_lines,
+            rows,completion_top,completion_bottom=command_help.draw(ass,completion_buffer,x,y,osd_w-x-get_margin_x(),max_lines,
                 line_height,style,selected_completion_index,should_highlight_completion,get_selected_ass,
                 ass_escape,view_top,view_bottom)
+        end
+        if not rows and command_console then
+            rows,completion_top,completion_bottom=command_help.draw(ass,completion_buffer,x,y,osd_w-x-get_margin_x(),max_lines,
+                line_height,style,selected_completion_index,should_highlight_completion,get_selected_ass,
+                ass_escape,view_top,view_bottom,true)
         end
         if rows then
             structured_rows=rows;completion_ass=""
@@ -973,7 +1023,11 @@ render = function()
             completion_ass=style..styles.completion..(dim_completions and styles.inactive or "")..completions.."\\N"
             mp.set_property_native('user-data/viewer/command-completions',{})
         end
-        max_lines=max_lines-rows
+        max_lines=math.max(0,max_lines-rows)
+        if command_console and not completion_top and rows>0 then
+            completion_bottom=y-1.25*line_height
+            completion_top=math.max(view_top,completion_bottom-rows*line_height)
+        end
     end
 
     -- Background
@@ -1098,14 +1152,41 @@ render = function()
         end
     end
 
-    if structured_rows and log_ass~='' then
+    if command_console then
+        local bottom=math.max(view_top,(completion_top or (y-1.25*line_height))-.25*line_height)
+        local count=math.max(0,math.floor((bottom-view_top)/line_height))
+        local width=math.max(1,osd_w-x-get_margin_x())
+        local key=command_metrics.key..':'..width
+        if follow_log_tail then log_offset=0 end
+        local rows,offset,above,below=command_layout.rows(log_buffer,log_offset,count,key,width,measure_item)
+        log_offset=offset
+        command_layout.draw(ass,rows,x,x+width,view_top,bottom,line_height,style,ass_escape,above,below)
+        if completion_ass~='' and completion_top then
+            ass:new_event();ass:an(1);ass:pos(x,completion_bottom)
+            ass:append((completion_ass:gsub('\\clip%([^)]*%)',function()
+                return string.format('\\clip(%g,%g,%g,%g)',x,completion_top,x+width,completion_bottom)
+            end)))
+        end
+        console_layout.log_top=view_top*scale;console_layout.log_bottom=bottom*scale
+        console_layout.input_top=(y-line_height)*scale
+        console_layout.completion_top=completion_top and completion_top*scale or nil
+        console_layout.completion_bottom=completion_bottom and completion_bottom*scale or nil
+        if completion_top then command_scroll_area={top=completion_top*scale,bottom=completion_bottom*scale} end
+        console_layout.log_offset=log_offset;console_layout.log_rows=#rows
+        console_layout.overflow_top=above;console_layout.overflow_bottom=below
+        if mp.get_property_native('user-data/viewer/debug-console',false) then
+            console_layout.logs=rows;console_layout.input=line
+        end
+        -- Input is one horizontally scrolling line, independently clipped.
+        style=style..string.format('{\\q2\\clip(%g,%g,%g,%g)}',x,math.max(view_top,y-line_height),x+width,view_bottom)
+    elseif structured_rows and log_ass~='' then
         ass:new_event();ass:an(1);ass:pos(x,y-(structured_rows+1)*line_height)
         ass:append(log_ass)
     end
     ass:new_event()
     ass:an(alignment)
     ass:pos(x, y)
-    if not selectable_items and not structured_rows then
+    if not selectable_items and not structured_rows and not command_console then
         ass:append(log_ass .. "\\N" .. completion_ass)
     end
     ass:append(style .. ass_escape(prompt) .. " " .. before_cur)
@@ -1122,7 +1203,8 @@ render = function()
     ass:append(style .. "{\\alpha&HFF&}" .. after_cur)
 
     -- z with selectable_items needs to be greater than the OSC's.
-    update_overlay(ass.text, osd_w, osd_h, command_audio and 6000 or (selectable_items and 2000 or 0))
+    mp.set_property_native('user-data/viewer/console-layout',console_layout)
+    update_overlay(ass.text, osd_w, osd_h, command_background and 6000 or (selectable_items and 2000 or 0))
 end
 
 scrolling.loop=scrolling.motion.loop(function(now)
@@ -1434,13 +1516,27 @@ local function submit()
                         utils.format_json({matches[focused_match]}))
         end
     else
-        if selected_completion_index == 0 and autoselect_completion
+        if input_caller~='commands' and selected_completion_index == 0 and autoselect_completion
            and not after_cur_matches_completion() then
             cycle_through_completions()
         end
 
-        mp.commandv("script-message-to", input_caller, input_caller_handler, "submit",
-                    utils.format_json({line}))
+        local help=line:match('^%s*help%s+(.-)%s*$') or (line:match('^%s*help%s*$') and '')
+        if input_caller=='commands' and line:match('^%s*cls%s*$') then
+            log_buffers[id]={};log_offset=0;follow_log_tail=true
+        elseif input_caller=='commands' and help then
+            log_buffers[id]=log_buffers[id] or {}
+            log_buffers[id][#log_buffers[id]+1]={text=command_help.help(help),style='',terminal_style=''}
+            log_offset=0;follow_log_tail=true
+        else
+            if input_caller=='commands' then
+                -- Follow all output from this command, including asynchronous
+                -- log lines arriving after the command callback returns.
+                log_offset=0;follow_log_tail=true
+            end
+            mp.commandv("script-message-to", input_caller, input_caller_handler, "submit",
+                        utils.format_json({line}))
+        end
 
         history_add(line)
     end
@@ -1689,6 +1785,8 @@ end
 local function clear_log_buffer()
     if not selectable_items then
         log_buffers[id] = {}
+        log_offset = 0
+        follow_log_tail = true
     end
     render()
 end
@@ -1698,7 +1796,8 @@ local function scroll_log(amount)
         return
     end
 
-    log_offset = log_offset + amount
+    log_offset = math.max(0,log_offset + amount)
+    if input_caller=='commands' then follow_log_tail=log_offset==0 end
     render()
 end
 
@@ -1803,6 +1902,7 @@ local function strip_common_characters(str, prefix)
 end
 
 cycle_through_completions = function (backwards)
+    command_help.reset_scroll()
     -- Disable tab completions while waiting for completion responses
     if completion_timer:is_enabled() or dim_completions then
         return
@@ -1848,6 +1948,14 @@ end
 
 -- List of input bindings. This is a weird mashup between common GUI text-input
 -- bindings and readline bindings.
+local function wheel_scroll(direction)
+    if input_caller~='commands' or selectable_items then return move_history(direction,true) end
+    local pointer=mp.get_property_native('mouse-pos',{})
+    if command_scroll_area and (not pointer.y or pointer.y>=command_scroll_area.top) then
+        if command_help.scroll(direction*3) then render();return end
+    end
+    scroll_log(-direction*3)
+end
 local function get_bindings()
     local bindings = {
         { "esc",         function() set_active(false) end       },
@@ -1871,10 +1979,10 @@ local function get_bindings()
         { "ctrl+f",      function() page_down_or_next_char() end},
         { "up",          function() move_history(-1) end        },
         { "ctrl+p",      function() move_history(-1) end        },
-        { "wheel_up",    function() move_history(-1, true) end  },
+        { "wheel_up",    function() wheel_scroll(-1) end        },
         { "down",        function() move_history(1) end         },
         { "ctrl+n",      function() move_history(1) end         },
-        { "wheel_down",  function() move_history(1, true) end   },
+        { "wheel_down",  function() wheel_scroll(1) end         },
         { "shift+up",    function() scroll_log(1)  end          },
         { "shift+down",  function() scroll_log(-1) end          },
         { "wheel_left",  function() end                         },
@@ -2131,8 +2239,9 @@ mp.register_script_message("get-input", function (args)
         unbind_mouse()
         id = args.id or input_caller .. args.prompt
         log_offset = 0
+        follow_log_tail = true
         completion_buffer = {}
-        autoselect_completion = args.autoselect_completion
+        autoselect_completion = args.autoselect_completion and input_caller~='commands'
 
         if histories[id] == nil then
             histories[id] = {}
@@ -2183,8 +2292,14 @@ mp.register_script_message("log", function (message)
         return
     end
 
-    if log_offset > 0 then
-        log_offset = log_offset + 1
+    if message.log_id=='commands>' and follow_log_tail then
+        log_offset=0
+    elseif log_offset > 0 then
+        if input_caller=='commands' and command_metrics.key then
+            local w=get_scaled_osd_dimensions()
+            local width=math.max(1,w-2*get_margin_x())
+            log_offset=log_offset+#command_layout.wrap(log_buffer[#log_buffer],command_metrics.key..':'..width,width,measure_item)
+        else log_offset = log_offset + 1 end
     end
 
     if not update_timer:is_enabled() then
@@ -2215,12 +2330,13 @@ mp.register_script_message("set-log", function (log_id, log)
     for i = 1, #log do
         if type(log[i]) == "table" then
             log[i].text = to_string(log[i].text or "")
+            if log_id=='commands>' then log[i].text=language.log(log[i].text) end
             log[i].style = to_string(log[i].style or "")
             log[i].terminal_style = to_string(log[i].terminal_style or "")
-            log_buffers[id][i] = log[i]
+            log_buffers[log_id][i] = log[i]
         else
-            log_buffers[id][i] = {
-                text = to_string(log[i] or ""),
+            log_buffers[log_id][i] = {
+                text = log_id=='commands>' and language.log(to_string(log[i] or '')) or to_string(log[i] or ''),
                 style = "",
                 terminal_style = "",
             }
@@ -2228,6 +2344,7 @@ mp.register_script_message("set-log", function (log_id, log)
     end
 
     if log_id == id then
+        if log_id=='commands>' and follow_log_tail then log_offset=0 end
         render()
     end
 end)
@@ -2245,6 +2362,7 @@ mp.register_script_message("complete", function (message)
 
     completion_buffer = {}
     selected_completion_index = 0
+    command_help.reset_scroll()
     local completions = message.list
 
     if type(completions) ~= "table" then
@@ -2258,12 +2376,18 @@ mp.register_script_message("complete", function (message)
         end
     end
 
-    table.sort(completions)
     completion_pos = math.floor(tonumber(message.start_pos) or 1)
     completion_append = to_string(message.append or "")
     if completion_pos < 1 then
         completion_pos = 1
     end
+    if input_caller=='commands' and command_help.context(line:sub(1,completion_pos-1)) then
+        completions[#completions+1]='cls'
+    end
+    if input_caller=='commands' and line:sub(1,completion_pos-1):match('^%s*help%s+$') then
+        completions[#completions+1]='all'
+    end
+    table.sort(completions)
 
     for i, match_index in ipairs(fuzzy_find(line:sub(completion_pos, cursor - 1),
                                             completions)) do
@@ -2353,3 +2477,5 @@ end)
 require "mp.options".read_options(script_opts, nil, render)
 
 collectgarbage()
+
+viewer_scene.on_target(function() resize() end)

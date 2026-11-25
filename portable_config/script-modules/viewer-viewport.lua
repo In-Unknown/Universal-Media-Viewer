@@ -6,8 +6,10 @@ ffi.cdef[[int __stdcall IsIconic(void *);int viewer_window_guard_install(void *)
 local guard=ffi.load(mp.find_config_file('script-modules/viewer-window-guard.dll'))
 local u=ffi.load('user32')
 local M={}
+local scene=assert(loadfile(mp.find_config_file('script-modules/viewer-scene.lua')))()
 function M.valid(d)
     if not d or not d.w or not d.h or d.w<64 or d.h<64 then return false end
+    if scene.enabled then return scene.begin(d) end
     local hwnd=native.handle()
     if hwnd then
         guard.viewer_window_guard_install(hwnd)
@@ -19,6 +21,7 @@ function M.valid(d)
     return true
 end
 function M.read()
+    if scene.enabled then return scene.viewport() end
     local d=mp.get_property_native('osd-dimensions')
     return M.valid(d) and d or nil
 end

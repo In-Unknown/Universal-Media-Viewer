@@ -7,8 +7,12 @@ portable_config/windows/media-source-shell-state.json
 portable_config/windows/*.zip
 portable_config/tests/*.exe
 /.local-recovery/
+# Native runtime dependency closure is reproduced from the pinned build manifest.
+/*.dll
 portable_config/tests/cadence/
 **/__pycache__/
+*.pyc
+.pytest_cache/
 
 # Superseded Shell images may remain locked until Explorer exits.
 /portable_config/windows/media-shell-v6.dll

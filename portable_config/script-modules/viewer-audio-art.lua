@@ -55,19 +55,20 @@ local scene=mp.create_osd_overlay('ass-events');scene.z=2100
 local layers,scene_dirty={},false
 local frame_width,frame_height
 local function compose_scene()
-    if not scene_dirty then return end
     local ordered={}
     for _,layer in pairs(layers) do
         if layer.w~=frame_width or layer.h~=frame_height then return end
         ordered[#ordered+1]=layer
     end
     if #ordered<4 then return end -- record, arm, UI and progress form one scene
+    if not scene_dirty then return true end
     table.sort(ordered,function(a,b)return a.z<b.z end)
     local parts={};for _,layer in ipairs(ordered) do parts[#parts+1]=layer.data end
     local data=table.concat(parts,'\n')
     commands[#commands+1]={args={name='osd-overlay',id=scene.id,format='ass-events',
         data=data,res_x=frame_width,res_y=frame_height,z=scene.z}}
     scene_dirty=false
+    return true
 end
 -- Visible slots change at row boundaries. Reuse the finished thumbnail pixels
 -- across slots, including badges/clips, rather than resampling every cover.
@@ -117,7 +118,9 @@ local function submit(async)
     end
 end
 function M.end_update()
-    if viewport.valid({w=frame_width,h=frame_height}) then compose_scene();submit(true)
+    if viewport.valid({w=frame_width,h=frame_height}) then
+        local complete=compose_scene();submit(true)
+        if complete and package.loaded['viewer-scene'] then package.loaded['viewer-scene'].root_ready() end
     else commands=nil;M.stale=true end
     transaction=false
 end

@@ -8,10 +8,15 @@ local function publish()
 end
 local function apply()
     if mp.get_property_native('user-data/viewer/playlist-rebuilding',false) then return end
-    if mp.get_property_native('user-data/viewer/mode')=='image' then return end
+    local mode=mp.get_property_native('user-data/viewer/mode')
+    if mode~='audio' and mode~='video' then return end
     if current~='shuffle' and shuffled then mp.commandv('playlist-unshuffle');shuffled=false end
-    mp.set_property('loop-file',current=='single' and 'inf' or 'no')
-    mp.set_property('loop-playlist',(current=='list' or current=='shuffle') and 'inf' or 'no')
+    -- A one-entry playlist loop is a seek in the existing decoder. Playlist
+    -- looping would close/reopen the same file and rerun every load/UI hook.
+    local one=mp.get_property_number('playlist-count',0)==1
+    local looping=current=='list' or current=='shuffle'
+    mp.set_property('loop-file',(current=='single' or looping and one) and 'inf' or 'no')
+    mp.set_property('loop-playlist',looping and 'inf' or 'no')
     mp.set_property('keep-open',current=='stop' and 'always' or 'yes')
     if current=='shuffle' and not shuffled and mp.get_property_number('playlist-count',0)>1 then
         mp.commandv('playlist-shuffle');shuffled=true
@@ -79,6 +84,12 @@ mp.observe_property('user-data/viewer/mode','native',function(_,mode)
     end
 end)
 mp.register_event('file-loaded',function() mp.add_timeout(0,apply) end)
+-- playlist-count is derived and does not notify reliably when a file is
+-- appended. The playlist itself is the canonical change signal.
+mp.observe_property('playlist','native',function() apply() end)
+mp.observe_property('user-data/viewer/playlist-rebuilding','bool',function(_,busy)
+    if busy==false then apply() end
+end)
 mp.observe_property('user-data/viewer/playlist-generation','number',function(_,value)
     if not value then return end
     -- The directory owner has installed a new canonical order and cleared the

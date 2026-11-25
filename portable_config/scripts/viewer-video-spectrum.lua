@@ -1,3 +1,4 @@
+local viewer_scene=assert(loadfile(mp.find_config_file('script-modules/viewer-scene.lua')))()
 -- The same bounded spectrum tile pipeline as audio, fixed below video metadata.
 local function module(n) return assert(loadfile(mp.find_config_file('script-modules/'..n..'.lua')))() end
 local spectrum,art=module('viewer-audio-spectrum'),module('viewer-audio-art')
@@ -29,3 +30,5 @@ mp.add_periodic_timer(1/30,function()
     end
     mp.set_property_native('user-data/viewer/video-spectrum-status',spectrum.status(pos))
 end)
+
+viewer_scene.on_target(function() header.data='' end)

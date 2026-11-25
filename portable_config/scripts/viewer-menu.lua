@@ -1,3 +1,4 @@
+local viewer_scene=assert(loadfile(mp.find_config_file('script-modules/viewer-scene.lua')))()
 -- Cascading context menus: independent panels and explicit hover/click state.
 local assdraw=require 'mp.assdraw'
 local viewport=assert(loadfile(mp.find_config_file('script-modules/viewer-viewport.lua')))()
@@ -194,3 +195,5 @@ mp.observe_property('focused','bool',function(_,focused)
     had_focus=focused
 end)
 mp.register_event('end-file',function() if open then close() end end)
+
+viewer_scene.on_target(function() draw() end)

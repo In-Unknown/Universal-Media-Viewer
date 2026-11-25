@@ -1,3 +1,4 @@
+local viewer_scene=assert(loadfile(mp.find_config_file('script-modules/viewer-scene.lua')))()
 -- Photos-like image chrome and independently auto-hiding video chrome.
 local assdraw,utils=require 'mp.assdraw',require 'mp.utils'
 local native=assert(loadfile(mp.find_config_file('script-modules/viewer-native.lua')))()
@@ -123,7 +124,8 @@ mp.add_hook('on_preloaded',60,function()
                 d=dimensions or (gw and {w=tonumber(gw),h=tonumber(gh),par=1}) or d
             end
             if d and d.w>0 and d.h>0 then
-                image_mode=true;audio_mode=false;info=false;layout_dimensions=d
+                info=info and image_mode
+                image_mode=true;audio_mode=false;layout_dimensions=d
                 image_prepared=image_zoom.start(true,d,{dw=width,dh=height,rotate=rotation})
                 update_layout(true)
             end
@@ -605,6 +607,7 @@ render=function()
         mp.set_property_native('user-data/viewer/render-count',render_count)
         mp.set_property_native('user-data/viewer/pointer',{x=mouse.x,y=mouse.y})
     end
+    viewer_scene.root_ready()
 end
 scrolling.loop=motion.loop(function(now)
     if not info or audio_mode then return false end
@@ -676,14 +679,15 @@ end)
 mp.register_script_message('toggle-info',toggle_info)
 mp.register_script_message('toggle-window-size',toggle_window_size)
 mp.register_script_message('file-mode',function(mode)
+    local keep_info=info and image_mode and mode=='image'
     audio_mode=mode=='audio'
     scrolling:reset(0);scrolling.loop.stop()
-    image_mode=mode=='image';dragging=nil;info=false;drawer_scroll=0;volume_until=0;chrome_until=mp.get_time()+2
+    image_mode=mode=='image';dragging=nil;info=keep_info;drawer_scroll=0;volume_until=0;chrome_until=mp.get_time()+2
     info_text.clear();mp.remove_key_binding('viewer-copy-info')
     -- Image initialization owns its per-source camera, including cached poses.
     -- A late mode notification must not reset a prepared revisit to fit.
     if not image_mode then reset_view() end
-    mp.set_property_native('user-data/viewer/info-visible',false)
+    mp.set_property_native('user-data/viewer/info-visible',info)
     -- Native whole-window dragging races Lua hit-testing, especially above OSC.
     -- The custom title bar delegates caption dragging to the Windows thread.
     mp.set_property('window-dragging','no')
@@ -825,3 +829,5 @@ mp.observe_property('focused','bool',function(_,focused)
         mp.set_property_native('pause',dragging.paused);dragging=nil;render()
     end
 end)
+
+viewer_scene.on_target(function(d) layout_dimensions=d;update_layout();render() end)

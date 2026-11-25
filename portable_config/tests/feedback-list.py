@@ -30,5 +30,14 @@ with Player(out/'player',isolate_input=True,extra_args=[str(out/'sample.png')]) 
  send('toast-dismiss','manual');p.wait(lambda:not get('manual'))
  send('operation-end','b','任务B失败');p.wait(lambda:get('operation:b')['text']=='任务B失败')
  print('PASS delayed cancellation, explicit dismissal and failure replacement',flush=True)
+ for i in range(3):send('toast','重复提示','persistent',f'repeat-{i}')
+ send('toast','重复提示','0.5','repeat-3')
+ p.wait(lambda:len([s for s in states() if s['text']=='重复提示'])==1
+        and next(s for s in states() if s['text']=='重复提示')['count']==4)
+ p.wait(lambda:len([s for s in states() if s['text']=='重复提示'])==1
+        and next(s for s in states() if s['text']=='重复提示')['count']==3)
+ for i in range(3):send('toast-dismiss',f'repeat-{i}')
+ p.wait(lambda:not any(s['text']=='重复提示' for s in states()))
+ print('PASS repeated notices remain collapsed until the final member ends',flush=True)
  log=(out/'player/player.log').read_text(encoding='utf8',errors='replace')
  assert 'Lua error' not in log and 'stack traceback' not in log

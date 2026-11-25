@@ -65,9 +65,10 @@ function M.cursor(kind)
     local key=kind..':'..tonumber(dpi)
     if last_cursor==key then return end
     local cursor
-    if kind=='arrow' or kind=='hand' then
-        -- IDC_HAND uses the user's Windows pointer theme and accessibility size.
-        cursor=u.LoadCursorW(nil,ffi.cast('const wchar_t *',kind=='hand' and 32649 or 32512))
+    if kind=='arrow' or kind=='hand' or kind=='text' then
+        -- Stock Windows cursors retain the user's pointer theme and size.
+        local stock=kind=='hand' and 32649 or kind=='text' and 32513 or 32512
+        cursor=u.LoadCursorW(nil,ffi.cast('const wchar_t *',stock))
     else
         if not cursors[key] then
             local path=mp.find_config_file('cursors/'..kind..'.cur')
@@ -135,6 +136,11 @@ function M.fit(aspect,chrome,preferred_height,max_width_ratio,max_height_ratio)
     local ih=math.min(preferred_height or math.huge,maxh,maxw/aspect)
     local width=math.floor(ih*aspect+.5)
     local height=math.floor(ih+.5)+chrome
+    local scene=package.loaded['viewer-scene']
+    if scene and scene.enabled then
+        mp.set_property('geometry',string.format('%dx%d',width,height))
+        return true
+    end
     local wr,cr=ffi.new('VIEW_RECT'),ffi.new('VIEW_RECT')
     u.GetWindowRect(w,wr);u.GetClientRect(w,cr)
     width=width+(wr.right-wr.left)-(cr.right-cr.left)
@@ -156,6 +162,8 @@ function M.begin_drag()
     return u.PostMessageW(w,0xA1,2,packed)~=0 -- WM_NCLBUTTONDOWN / HTCAPTION
 end
 function M.fill_maximized_workarea()
+    local scene=package.loaded['viewer-scene']
+    if scene and scene.enabled then return true end
     local w=hwnd()
     if not w or u.IsZoomed(w)==0 then return false end
     local mon=ffi.new('VIEW_MONITOR');mon.cbSize=ffi.sizeof(mon)

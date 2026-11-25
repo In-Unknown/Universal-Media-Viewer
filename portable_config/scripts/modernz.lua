@@ -1,3 +1,4 @@
+local viewer_scene=assert(loadfile(mp.find_config_file('script-modules/viewer-scene.lua')))()
 -- ModernZ v0.3.3 (https://github.com/Samillion/ModernZ)
 --
 -- This script is a derivative of the original mpv-osc-modern by maoiscat
@@ -4671,3 +4672,5 @@ set_virt_mouse_area(0, 0, 0, 0, "window-controls-title")
 -- Both icon and tooltip are dynamic; rebuilding every control on each mode
 -- click adds work and destabilizes the active mouse element between clicks.
 mp.observe_property("user-data/viewer/playback-mode","string",function() request_tick() end)
+
+viewer_scene.on_target(function() state.osd.data=nil;state.logo_osd.data=nil;request_init() end)

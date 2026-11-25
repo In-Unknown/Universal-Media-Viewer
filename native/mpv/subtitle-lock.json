@@ -1,0 +1,6 @@
+{
+  "repository": "https://github.com/afishhh/subrandr",
+  "tag": "v1.4.0",
+  "archive_sha256": "5390036167744287d27e808029121e5d2fed57847685dfef5c3e413bddf17a72",
+  "rust_package": "1.95.0-5"
+}

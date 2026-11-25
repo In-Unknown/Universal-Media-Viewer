@@ -1,3 +1,4 @@
+local viewer_scene=assert(loadfile(mp.find_config_file('script-modules/viewer-scene.lua')))()
 -- Small, DPI-scaled feedback above the player chrome; no native outlined OSD.
 local assdraw=require 'mp.assdraw'
 local viewport=assert(loadfile(mp.find_config_file('script-modules/viewer-viewport.lua')))()
@@ -16,6 +17,7 @@ local function text_bounds(value,size,d)
     return measured_bounds
 end
 local notices,serial={},0
+local collapsed={}
 local boost,boost_started=0,0
 local speed_suppressed_until,loaded_at=0,mp.get_time()
 local render,timer
@@ -84,26 +86,48 @@ render=function()
     local moving=boost>0
     for id,notice in pairs(notices) do
         if now>=notice.expires then notices[id]=nil
-        else visible[#visible+1]=notice end
+        else
+            visible[#visible+1]=notice
+            -- Hidden members of a collapsed group still need their own expiry ticks.
+            if notice.duration~=math.huge or now-notice.start<.22 then moving=true end
+        end
     end
     table.sort(visible,function(a,b)
         if a.priority~=b.priority then return a.priority end
         return a.order<b.order
     end)
+    local counts,latest_expiry={},{}
+    for _,notice in ipairs(visible) do
+        local value=notice.text
+        counts[value]=(counts[value] or 0)+1
+        latest_expiry[value]=math.max(latest_expiry[value] or 0,notice.expires)
+    end
+    for value in pairs(collapsed) do if not counts[value] then collapsed[value]=nil end end
+    for value,count in pairs(counts) do if count>3 then collapsed[value]=true end end
+    local displayed,grouped={},{}
+    for _,notice in ipairs(visible) do
+        if not collapsed[notice.text] or not grouped[notice.text] then
+            displayed[#displayed+1]=notice
+            if collapsed[notice.text] then grouped[notice.text]=true end
+        end
+    end
     local states={}
-    for index,notice in ipairs(visible) do
+    for index,notice in ipairs(displayed) do
+        local is_collapsed=collapsed[notice.text]
+        local count=is_collapsed and counts[notice.text] or 1
         local age=now-notice.start
-        local phase=clamp(math.min(age/.22,(notice.expires-now)/.22),0,1)
+        local expiry=is_collapsed and latest_expiry[notice.text] or notice.expires
+        local phase=clamp(math.min(age/.22,(expiry-now)/.22),0,1)
         local eased=1-(1-phase)^3
         local units=0
         for c in notice.text:gmatch('[%z\1-\127\194-\244][\128-\191]*') do units=units+(#c>1 and 1 or .55) end
-        local w,h=math.min(d.w-24*s,math.max(144,units*20+36)*s),42*s
+        local w,h=math.min(d.w-24*s,math.max(144,units*20+36+(is_collapsed and 58 or 0))*s),42*s
         local x,y=-w+(w+16*s)*eased,(60+(index-1)*48)*s
         box(a,x,y,w,h,18)
         text(a,x+20*s,y+h/2,20*s,notice.text,d)
+        if is_collapsed then text(a,x+w-52*s,y+h/2,20*s,'×'..count,d) end
         states[#states+1]={active=true,id=notice.id,text=notice.text,x=x,y=y,w=w,h=h,
-            progress=phase,persistent=notice.duration==math.huge}
-        if notice.duration~=math.huge or age<.22 then moving=true end
+            progress=phase,persistent=expiry==math.huge,count=count}
     end
     mp.set_property_native('user-data/viewer/boost-hud',boost_state)
     mp.set_property_native('user-data/viewer/toasts',states)
@@ -188,3 +212,5 @@ for property,format in pairs(properties) do
     end)
 end
 assert(loadfile(mp.find_config_file('script-modules/viewer-screenshot.lua')))()(show_toast)
+
+viewer_scene.on_target(function() render() end)

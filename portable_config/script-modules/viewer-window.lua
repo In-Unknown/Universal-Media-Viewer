@@ -15,6 +15,11 @@ return function(native)
     function M.toggle_size()
         size_request=size_request+1;local request=size_request
         local target=not mp.get_property_native('window-maximized',false)
+        local scene=package.loaded['viewer-scene']
+        if scene and scene.enabled then
+            mp.commandv('viewer-window-target',target and 'maximized' or 'normal')
+            return
+        end
         if mp.get_property_native('fullscreen',false) then
             mp.set_property_native('fullscreen',false)
             mp.add_timeout(0,function()

@@ -1,0 +1,9 @@
+{
+  "repository": "https://github.com/haasn/libplacebo",
+  "commit": "3330a515d62139259c26239014f286e233bd3a5c",
+  "version": "7.371.0",
+  "archive_sha256": "57b8b2beaba218523cef9839af12c9d44785b6cf8e5f79ca3aa55367d7420c80",
+  "reason": "Match the shipped renderer API and its PREOUTPUT shader-handle fix; do not use MSYS2 7.360.1 for the viewer.",
+  "options": ["--buildtype=release", "--wrap-mode=nofallback", "-Ddemos=false", "-Dtests=false", "-Dopengl=enabled", "-Dvulkan=enabled", "-Dd3d11=enabled", "-Dlcms=enabled"],
+  "python_packages": {"mingw-w64-x86_64-python-jinja":"3.1.6-4", "mingw-w64-x86_64-python-markupsafe":"3.0.3-3", "mingw-w64-x86_64-python-glad":"2.0.8-3"}
+}

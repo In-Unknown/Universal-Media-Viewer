@@ -1,3 +1,4 @@
+local viewer_scene=assert(loadfile(mp.find_config_file('script-modules/viewer-scene.lua')))()
 -- Independent audio scene. Shared contracts: viewer/mode, native window actions,
 -- clipboard and Chinese toasts. Image/video rendering stays in viewer-ui.lua.
 local assdraw,utils=require 'mp.assdraw',require 'mp.utils'
@@ -33,6 +34,9 @@ local mouse={x=-1,y=-1,hover=false};local regions={};local layout={}
 local drawer,target,progress,scroll=nil,nil,0,0
 local volume_until,angle,last_tick=0,0,mp.get_time()
 local pressed,query,search_focus=nil,'',false
+local search_hover=animation.new(0,.16)
+local search_active=animation.new(0,.18)
+search_hover:limit(0,1);search_active:limit(0,1)
 local dirty=true;local last_turntable,info_height=nil,0
 local lyric_lines,lyrics_on={},false
 local lyric_scroll,lyric_hold,lyric_auto,lyric_timed=0,0,true,false
@@ -224,6 +228,7 @@ local function copy()
 end
 focus_search=function(value)
     search_focus=value
+    search_active:to(value and 1 or 0)
     for _,name in ipairs({'text','back','enter','paste','space'}) do mp.remove_key_binding('audio-search-'..name) end
     if value then
         local function changed() scroll=0;scrolling.pane:reset(0);scrolling.entries=nil;scrolling.reveal=false;dirty=true end
@@ -323,6 +328,9 @@ local function left(e)
     mouse=mp.get_property_native('mouse-pos') or mouse
     if e.event=='down' or e.event=='press' then
         local b=hit();pressed=b
+        -- Blur the search field on any click outside it. The query is the
+        -- playlist filter state, so keep it when editing focus ends.
+        if search_focus and (not b or b.name~='search') then focus_search(false) end
         if b and (b.name=='row' or b.name=='reveal') then scrolling.pane:reset(scroll) end
         if b and b.name:match('^eq%-') then scrolling.eq:reset(eqview.scroll) end
         if qualityview.opened and (not b or b.name~='quality' and b.name~='quality-panel') then qualityview.close() end
@@ -454,9 +462,18 @@ end
 local function playlist_draw(a,p,s)
     local art_ms=0;local text_ms=0
     local sx,sy=p.x+20*s,p.y+58*s
-    rect(a,sx,sy,p.w-40*s,33*s,'EFEFEF',0,7*s)
-    text(a,sx+12*s,sy+16*s,14*s,query~='' and query..(search_focus and '│' or '') or (search_focus and '│' or '搜索歌曲、艺术家'),'7B7B7B',4,{x=sx+10*s,y=sy,w=p.w-60*s,h=33*s})
-    feedback(a,add('search',sx,sy,p.w-40*s,33*s,function() focus_search(true) end),true,7*s)
+    local search=add('search',sx,sy,p.w-40*s,33*s,function() focus_search(true) end)
+    local hover=search_hover.value
+    local focused=search_active.value
+    rect(a,sx,sy,search.w,search.h,'EFEFEF',0,7*s)
+    if hover>0 then rect(a,sx,sy,search.w,search.h,'FFFFFF',math.floor(255-210*hover),7*s) end
+    if focused>0 then
+        local edge=math.max(1,1.5*s)
+        rect(a,sx,sy,search.w,search.h,RED,math.floor(255-190*focused),7*s)
+        rect(a,sx+edge,sy+edge,search.w-2*edge,search.h-2*edge,'FFFFFF',0,math.max(0,7*s-edge))
+    end
+    text(a,sx+12*s,sy+16*s,14*s,query~='' and query..(search_focus and '│' or '') or (search_focus and '│' or '搜索歌曲、艺术家'),
+        search_focus and '353535' or query~='' and '434343' or '7B7B7B',4,{x=sx+10*s,y=sy,w=p.w-60*s,h=33*s})
     if not scrolling.entries then
         local entries={}
         for _,q in ipairs(queue) do if query=='' or (q.title..' '..q.artist):lower():find(query:lower(),1,true) then entries[#entries+1]=q end end
@@ -686,7 +703,8 @@ local function info_interaction(hovered)
     local link=mouse.hover and hovered and hovered.name=='info-body' and selection.link_at(mouse.x,mouse.y)
     local modal=viewprop('user-data/viewer/context-menu-open',false) or viewprop('user-data/mpv/console/open',false)
     if mp.get_property_native('user-data/mpv/console/open',false) then bind() end
-    native.cursor(not modal and link and 'hand' or 'arrow')
+    native.cursor(not modal and mouse.hover and hovered and hovered.name=='search' and 'text' or
+        not modal and link and 'hand' or 'arrow')
 end
 -- Publish scene state separately to keep the render closure within LuaJIT's
 -- upvalue limit as interaction and diagnostics grow.
@@ -696,7 +714,7 @@ local function finish_frame(w,h,pane,cx,cy,r,started,stages)
     for _,b in ipairs(regions) do public_regions[#public_regions+1]={name=b.name,x=b.x,y=b.y,w=b.w,h=b.h} end
     perf.render_at=started;perf.renders=perf.renders+1;perf.render_ms=(mp.get_time()-started)*1000;perf.max_render_ms=math.max(perf.max_render_ms,perf.render_ms)
     public_layout={path=item.path,width=w,height=h,content_top=layout.top,content_bottom=layout.base,drawer=drawer or '',target=target or '',progress=progress,
-        pane=pane or {},buttons=public_regions,queue=#queue,volume=layout.volume or {},scroll=scroll,scroll_target=scrolling.pane.target,scroll_max=layout.scroll_max,playlist_clip=layout.playlist_clip,playlist_row=layout.playlist_row,
+        pane=pane or {},buttons=public_regions,queue=#queue,volume=layout.volume or {},scroll=scroll,scroll_target=scrolling.pane.target,scroll_max=layout.scroll_max,playlist_clip=layout.playlist_clip,playlist_row=layout.playlist_row,search_focused=search_focus,
         title=item.title,artist=item.artist,cover=item.art~=nil,spectrum=#spectrum.visible(media_time(mp.get_time()))>0,quality=quality_label,lyrics=lyrics_on,lyric_count=#lyric_lines,equalizer=eq_open,
         arm=layout.arm,record={x=cx,y=cy,radius=r,angle=angle},playback=playback.state(),render_ms=perf.render_ms,
         theme=theme.key,footer=theme.footer,footer_controls=layout.footer_controls,speed=viewprop('speed',1),speed_label=layout.speed_label,hover=hover_key,pressed=pressed and pressed.name or '',perf=perf,
@@ -916,7 +934,8 @@ mp.observe_property('mouse-pos','native',function(_,v)
     local link=v.hover and b and b.name=='info-body' and selection.link_at(v.x,v.y)
     local modal=mp.get_property_native('user-data/viewer/context-menu-open',false) or mp.get_property_native('user-data/mpv/console/open',false)
     if mp.get_property_native('user-data/mpv/console/open',false) then bind() end
-    native.cursor(not modal and link and 'hand' or 'arrow')
+    native.cursor(not modal and v.hover and b and b.name=='search' and 'text' or
+        not modal and link and 'hand' or 'arrow')
     local key=((v.hover and b) and (b.name..':'..b.x..':'..b.y) or '')..':'..tostring(link)
     if key~=hover_key then hover_key=key;dirty=true end
     if b and b.name=='seek' then dynamic_dirty=true end
@@ -974,8 +993,12 @@ animation_timer=animation.clock(function()
     if eq_open then scrolling.eq:limit(0,eqview.maxscroll) end
     if scrolling.eq:update(now) then eqview.scroll=scrolling.eq.value;dirty=true end
     if scrolling.lyrics:update(now) then lyric_scroll=scrolling.lyrics.value;dirty=true end
+    local search_target=drawer=='playlist' and mouse.hover and hit()
+    search_hover:to(search_target and search_target.name=='search' and 1 or 0,now)
+    if search_hover:update(now) or search_active:update(now) then dirty=true end
     animation.present(progress~=old or qualityview.progress>0 and qualityview.progress<1
-        or scrolling.pane:moving() or scrolling.eq:moving() or scrolling.lyrics:moving())
+        or scrolling.pane:moving() or scrolling.eq:moving() or scrolling.lyrics:moving()
+        or search_hover:moving() or search_active:moving())
     if progress~=old then dirty=true end
     local old_angle=angle
     angle=(media_time(now)*18)%360
@@ -1015,3 +1038,5 @@ animation_timer=animation.clock(function()
 end)
 -- A dormant audio scene must not wake at display rate during image/video use.
 mp.register_event('shutdown',native.restore)
+
+viewer_scene.on_target(function(d) dimensions=d;dirty=true end)

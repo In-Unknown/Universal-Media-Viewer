@@ -1,4 +1,17 @@
 -- 1056 x 752 logical pixels, i.e. 2112 x 1504 at 200% DPI.
+local scene=package.loaded['viewer-scene']
+if scene and scene.enabled then
+    return function()
+        local M={active=false}
+        function M.mode(active)
+            M.active=active
+            mp.set_property_native('viewer-audio-window',active)
+        end
+        function M.update() end
+        function M.schedule() end
+        return M
+    end
+end
 local ffi=require 'ffi'
 ffi.cdef[[int viewer_audio_window_mode(void *,int);int viewer_audio_window_fit(void *);]]
 local policy=ffi.load(mp.find_config_file('script-modules/viewer-audio-window.dll'))

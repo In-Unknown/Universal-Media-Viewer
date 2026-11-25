@@ -1,3 +1,4 @@
+local viewer_scene=assert(loadfile(mp.find_config_file('script-modules/viewer-scene.lua')))()
 -- Preserve decodable pictures/audio, and clock actual video timestamp holes.
 -- A missing frame is different from a corrupt-but-decoded frame: only the
 -- former gets a dark-red placeholder. Never invent per-pixel damage confidence.
@@ -121,3 +122,5 @@ local function draw()
     end
 end
 mp.add_periodic_timer(1/30,draw)
+
+viewer_scene.on_target(function() draw() end)
