@@ -17,7 +17,7 @@ DDX remains unresolved and is not mapped to DDS by filename alone.
 | RAW and camera suffixes | LibRaw via FreeImage, full-resolution RGB48 with linear sRGB ICC; synthetic CFA DNG validated, not a full camera-model corpus |
 | G3 | Raw Group 3 fax, conventional 1728-column layout; exact monochrome pixel oracle. Arbitrary headerless widths cannot be inferred reliably |
 | WMF | Windows metafile rasterization; placeable bounds/checksum/units validated and explicit output size supplied |
-| AI/EPS | Ghostscript renders the first artwork/page at 144 DPI to RGB48 TIFF; PDF-compatible and PostScript synthetic AI both tested. Illustrator-only private data without a renderable PDF/PostScript representation is not supported. This is currently a fixed raster, not dynamic vector zoom |
+| AI/EPS | PDF-compatible AI uses the SVG tile transport with MuPDF vector rerendering at the requested zoom; PostScript AI/EPS uses Ghostscript at a fixed 144 DPI. Illustrator-only private data without a renderable PDF/PostScript representation is unsupported |
 | SVG | Production lazy vector tiles, rerendered from parsed geometry at the requested mip level; see below |
 | PCD, RAS, SGI, PGX | Existing native decoders retained; added discovery/association entries, no new exhaustive corpus validation |
 | DDS, JLS, XWD, RGB/RGBA/BW | Extension-free native byte input; DDS, JPEG-LS, XWD and SGI content signatures select the reader |
@@ -78,6 +78,16 @@ a bounded 128 MiB LRU, with 576 GPU slots (288 MiB) and a bounded R32F page tabl
 There is no giant whole-image raster or disk pyramid to build. SVG raster colors
 are converted from premultiplied sRGB to the same linear working pixels as the
 image renderer; native mpv output management and canvas composition remain active.
+
+PDF-compatible `.ai` files use the same virtual grid and viewport packets. MuPDF
+retains the first PDF page and rerenders missing tiles from its vector commands;
+concurrent tile requests serialize access to the page context. The initial
+logical size matches the earlier 144-DPI view (two pixels per PDF point).
+Synthetic 0.1-logical-pixel detail resolves with crisp white/black boundaries
+at 128x and 512x zoom. PostScript AI/EPS and proprietary-only Illustrator data
+remain outside this dynamic PDF path. MuPDF converts page color to sRGB working
+pixels before mpv output color management; exact Illustrator color parity has
+not been measured on a real monitor.
 
 The virtual finest grid has a maximum edge of 524288 pixels; it is an address
 space, not allocated image storage. Original SVG dimensions remain authoritative

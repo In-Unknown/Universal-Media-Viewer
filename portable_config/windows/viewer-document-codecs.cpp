@@ -162,6 +162,9 @@ int wmain(int argc,wchar_t** argv){
         }
         check(fs::exists(output)&&fs::file_size(output)>0,"Renderer produced no image");
         check(MoveFileExW(output.c_str(),argv[3],MOVEFILE_REPLACE_EXISTING)!=0,"Cannot publish document image");
-        fs::remove_all(staging);return 0;
+        // The published TIFF is already complete. Windows may still hold a
+        // renderer scratch file briefly; cleanup must not turn success into a
+        // decoder failure and make mpv advance to another playlist entry.
+        std::error_code cleanupError;fs::remove_all(staging,cleanupError);return 0;
     }catch(const std::exception&){if(!staging.empty()){std::error_code ec;fs::remove_all(staging,ec);}fprintf(stderr,"Document encoding unsupported or rendering failed\n");return 1;}
 }

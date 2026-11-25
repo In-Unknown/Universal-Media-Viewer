@@ -479,7 +479,7 @@ local function draw_drawer(a,p,s)
     heading('日期和时间（修改）')
     lines(metadata.date or '未知');if metadata.time then lines(metadata.time) end
     y=y+16*s
-    heading('大小信息');lines(metadata.dimensions or '')
+    heading('大小信息');if metadata.dimensions and metadata.dimensions~='' then lines(metadata.dimensions) end
     local details=metadata.size or ''
     if metadata.dpi then details=details..'   '..metadata.dpi..' dpi' end
     if metadata.bits then details=details..'   '..metadata.bits..' 位' end
@@ -539,18 +539,20 @@ render=function()
         local countw=textwidth(count,fs)
         local countx=d.w-bw-bottom*.4
         local available=countx-countw-bottom*.4
-        local parts={{value=metadata.format or ''},{icon='dimensions',value=metadata.dimensions or ''},{icon='',value=metadata.size or ''}}
+        local parts={{value=metadata.format or ''}}
+        if metadata.dimensions and metadata.dimensions~='' then parts[#parts+1]={icon='dimensions',value=metadata.dimensions} end
+        parts[#parts+1]={icon='',value=metadata.size or ''}
         for i,part in ipairs(parts) do
-            local width=textwidth(part.value,fs)+(part.icon and bottom*.52 or 0)
+            local width=textwidth(part.value,fs)+(part.icon and bottom*.40+bottom*.40 or 0)
             if x+width>available then break end
-            if i>1 then rect(a,x,y-bottom*.22,math.max(1,s*.7),bottom*.44,'454545');x=x+bottom*.28 end
+            if i>1 then x=x+bottom*.20;rect(a,x,y-bottom*.22,math.max(1,s*.7),bottom*.44,'454545');x=x+bottom*.20 end
             if part.icon then
-                if part.icon=='dimensions' then dimensions_icon(a,x+bottom*.2,y,bottom)
-                else glyph(a,x+bottom*.2,y,bottom/3,part.icon,'CCCCCC') end
-                x=x+bottom*.52
+                if part.icon=='dimensions' then dimensions_icon(a,x+bottom*.12,y,bottom)
+                else glyph(a,x+bottom*.12,y,bottom/3,part.icon,'CCCCCC') end
+                x=x+bottom*.40
             end
             label(a,x,y,fs,part.value,4,nil,available-x,'CCCCCC')
-            x=x+textwidth(part.value,fs)+bottom*.3
+            x=x+textwidth(part.value,fs)
         end
         label(a,countx,y,fs,count,6,nil,nil,'CCCCCC')
         if mouse.hover and button_at(mouse.x,mouse.y)==4 then rect(a,d.w-bw,d.h-bottom,bw,bottom,'383838') end
@@ -705,9 +707,16 @@ mp.register_script_message('file-mode',function(mode)
     local video=mp.get_property_native('current-tracks/video') or {}
     metadata.format=content.label(path,mp.get_property('file-format',''),video.codec)
     local stream=mp.get_property_native('user-data/viewer/image-stream',{})
-    metadata.width=stream.active and stream.width or metadata.width or mp.get_property_number('width',0)
-    metadata.height=stream.active and stream.height or metadata.height or mp.get_property_number('height',0)
-    metadata.dimensions=string.format('%d x %d',metadata.width,metadata.height)
+    if stream.vector then
+        -- Tile-grid dimensions are only an address space, never image pixels.
+        metadata.width=nil;metadata.height=nil
+        metadata.dimensions=(stream.display_width or 0)>0 and (stream.display_height or 0)>0
+            and stream.display_unit~='' and string.format('%g x %g %s',stream.display_width,stream.display_height,stream.display_unit) or ''
+    else
+        metadata.width=stream.active and stream.width or metadata.width or mp.get_property_number('width',0)
+        metadata.height=stream.active and stream.height or metadata.height or mp.get_property_number('height',0)
+        metadata.dimensions=string.format('%d x %d',metadata.width,metadata.height)
+    end
     metadata.size=size;metadata.name=mp.get_property('filename','');metadata.path=path;metadata.localfile=file~=nil
     if file and file.mtime then metadata.date=os.date('%Y年%m月%d日',file.mtime);metadata.time=os.date('%H:%M',file.mtime) end
     mp.add_forced_key_binding('i','viewer-info',toggle_info)

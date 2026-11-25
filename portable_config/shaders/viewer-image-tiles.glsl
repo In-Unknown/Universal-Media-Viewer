@@ -49,11 +49,18 @@
 //!STORAGE
 @SLOT_ZERO@
 
+//!TEXTURE SLOT_GENERATIONS
+//!SIZE @SLOT_COUNT@ 1
+//!FORMAT r32f
+//!STORAGE
+@SLOT_GENERATION_ZERO@
+
 //!HOOK MAIN
 //!BIND HOOKED
 //!BIND PIXELS
 //!BIND PAGES
 //!BIND SLOTS
+//!BIND SLOT_GENERATIONS
 //!SAVE PAGE_UPLOAD
 //!WIDTH 1024
 //!HEIGHT 1024
@@ -65,7 +72,7 @@ void hook(){
     if(any(notEqual(textureSize(HOOKED_raw,0),ivec2(1024,1025))))return;
     if(any(notEqual(texelFetch(HOOKED_raw,ivec2(1,0),0).rg,vec2(877,319))))return;
     if(any(notEqual(texelFetch(HOOKED_raw,ivec2(34,0),0).rgb,vec3(@PACKET_LOW@,@PACKET_MID@,@PACKET_HIGH@))))return;
-    vec3 header=texelFetch(HOOKED_raw,ivec2(0),0).rgb;
+    vec4 header=texelFetch(HOOKED_raw,ivec2(0),0);
     int item=(p.y/256)*4+p.x/256;
     float serial=header.r+header.g*1024.0;
     if(item<int(header.b+.5)){
@@ -85,6 +92,7 @@ void hook(){
             int index=first+key.z*((dim.x+255)/256)+key.y;
             imageStore(PAGES,ivec2(index%1024,index/1024),vec4(float(slot+1),0,0,1));
             imageStore(SLOTS,ivec2(slot,0),vec4(vec3(key),serial));
+            imageStore(SLOT_GENERATIONS,ivec2(slot,0),vec4(header.a));
         }
     }
 }
@@ -94,6 +102,7 @@ void hook(){
 //!BIND PIXELS
 //!BIND PAGES
 //!BIND SLOTS
+//!BIND SLOT_GENERATIONS
 //!WIDTH OUTPUT.w
 //!HEIGHT OUTPUT.h
 //!SAVE VIEWER_TILED
@@ -111,7 +120,8 @@ vec4 texelAt(ivec2 p,int wanted){
             int slot=int(imageLoad(PAGES,ivec2(index%1024,index/1024)).r+.5)-1;
             if(slot>=0 && slot<@SLOT_COUNT@){
                 vec4 key=imageLoad(SLOTS,ivec2(slot,0));
-                if(key.a>.5 && all(equal(ivec3(key.rgb+.5),ivec3(level,tile))))
+                if(key.a>.5 && imageLoad(SLOT_GENERATIONS,ivec2(slot,0)).r==texelFetch(HOOKED_raw,ivec2(0),0).a
+                    && all(equal(ivec3(key.rgb+.5),ivec3(level,tile))))
                     return imageLoad(PIXELS,ivec2(slot%@CACHE_COLUMNS@,slot/@CACHE_COLUMNS@)*256+p%256);
             }
             p/=2;
@@ -131,7 +141,8 @@ int residentSlot(ivec2 p,int level){
     int slot=int(imageLoad(PAGES,ivec2(index%1024,index/1024)).r+.5)-1;
     if(slot<0||slot>=@SLOT_COUNT@)return -1;
     vec4 key=imageLoad(SLOTS,ivec2(slot,0));
-    return key.a>.5&&all(equal(ivec3(key.rgb+.5),ivec3(level,tile)))?slot:-1;
+    return key.a>.5&&imageLoad(SLOT_GENERATIONS,ivec2(slot,0)).r==texelFetch(HOOKED_raw,ivec2(0),0).a
+        && all(equal(ivec3(key.rgb+.5),ivec3(level,tile)))?slot:-1;
 }
 bool sampleResident(vec2 pixel,int level,out vec4 color){
     ivec2 dim=ivec2(ceil(vec2(@SOURCE_WIDTH@,@SOURCE_HEIGHT@)/exp2(float(level))));
@@ -170,7 +181,8 @@ vec4 hook(){
             ivec2 count=(dim+255)/256;
             if(id>=first && id<first+count.x*count.y && slot>=0 && slot<@SLOT_COUNT@){
                 vec4 key=imageLoad(SLOTS,ivec2(slot,0));int local=id-first;
-                valid=key.a>0.0 && all(equal(ivec3(key.rgb+.5),ivec3(l,local%count.x,local/count.x)));
+                valid=key.a>0.0 && imageLoad(SLOT_GENERATIONS,ivec2(slot,0)).r==texelFetch(HOOKED_raw,ivec2(0),0).a
+                    && all(equal(ivec3(key.rgb+.5),ivec3(l,local%count.x,local/count.x)));
             }
             first+=count.x*count.y;dim=(dim+1)/2;
         }

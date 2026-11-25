@@ -250,8 +250,8 @@
     },
     {
       "name": "viewer-document-codecs.exe",
-      "bytes": 361082,
-      "sha256": "efaae00a20dd770d57d01ed3826fd64c70a53160d4db9c2d909425dccc002e27"
+      "bytes": 360850,
+      "sha256": "f8a67ee0544598fedc69d8989efe9f06011a7a80a5dd0ba19e8254a34d5b9a74"
     },
     {
       "name": "zlib1.dll",

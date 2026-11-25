@@ -12,8 +12,10 @@
     "mingw-w64-x86_64-gettext-runtime",
     "mingw-w64-x86_64-glib2",
     "mingw-w64-x86_64-graphite2",
+    "mingw-w64-x86_64-gumbo-parser",
     "mingw-w64-x86_64-harfbuzz",
     "mingw-w64-x86_64-imath",
+    "mingw-w64-x86_64-jbig2dec",
     "mingw-w64-x86_64-jbigkit",
     "mingw-w64-x86_64-lcms2",
     "mingw-w64-x86_64-lerc",
@@ -22,6 +24,7 @@
     "mingw-w64-x86_64-libffi",
     "mingw-w64-x86_64-libiconv",
     "mingw-w64-x86_64-libjpeg-turbo",
+    "mingw-w64-x86_64-libmupdf",
     "mingw-w64-x86_64-libpng",
     "mingw-w64-x86_64-librsvg",
     "mingw-w64-x86_64-libthai",
@@ -29,7 +32,9 @@
     "mingw-w64-x86_64-libwebp",
     "mingw-w64-x86_64-libwinpthread",
     "mingw-w64-x86_64-libxml2",
+    "mingw-w64-x86_64-mupdf",
     "mingw-w64-x86_64-openexr",
+    "mingw-w64-x86_64-openjpeg2",
     "mingw-w64-x86_64-openjph",
     "mingw-w64-x86_64-pango",
     "mingw-w64-x86_64-pcre2",
@@ -310,19 +315,14 @@
       "sha256": "b95c223a9548a9ecf51377c962e0bc8f0c51eb0c6f67a296dbc885996f0dd40d"
     },
     {
-      "name": "retired-41be651bf4374cf8ab606a01cd80023c.exe",
-      "bytes": 729231,
-      "sha256": "4b8ae290160d66aaa0281877ff0cb1aafa6bfb4a310bc4e6052f052fc1523c6d"
-    },
-    {
       "name": "viewer-vector-render.exe",
       "bytes": 403996,
       "sha256": "59519808c80a1b76c5e2af21a42b8221cf52f50bec2adddad8b7d8e02e23f22a"
     },
     {
       "name": "viewer-vector-worker.exe",
-      "bytes": 735015,
-      "sha256": "44b63f5720027a9dcd9d65ef6135bfed1c60e3cf285d41b030e2c6b0b614ee1b"
+      "bytes": 754068,
+      "sha256": "7ca242d78f72d6bae03a2139a5a1d19bdfe68941597ca0bf9d9e577209f8e8a1"
     },
     {
       "name": "zlib1.dll",

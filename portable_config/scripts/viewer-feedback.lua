@@ -169,10 +169,29 @@ local function end_operation(id,message,only_visible)
 end
 mp.register_script_message('operation-start',start_operation)
 mp.register_script_message('operation-end',end_operation)
-mp.register_event('start-file',function() start_operation('media-load','正在加载媒体…') end)
+local load_error_timer,previous_idle
+mp.register_event('start-file',function()
+    if load_error_timer then load_error_timer:kill();load_error_timer=nil end
+    mp.set_property_native('user-data/viewer/load-error-visible',false)
+    if previous_idle~=nil then mp.set_property_native('idle',previous_idle);previous_idle=nil end
+    start_operation('media-load','正在加载媒体…')
+end)
 mp.register_event('file-loaded',function() end_operation('media-load','媒体加载完成',true) end)
 mp.register_event('end-file',function(event)
     end_operation('media-load',event.reason=='error' and '媒体加载失败' or '媒体加载已取消',event.reason~='error')
+    if event.reason=='error' then
+        -- mpv otherwise advances to the next playlist entry, which makes a
+        -- failed image appear to have opened a different file.
+        if previous_idle==nil then previous_idle=mp.get_property_native('idle',false) end
+        mp.set_property_native('idle',true)
+        mp.set_property_native('user-data/viewer/load-error-visible',true)
+        mp.commandv('stop')
+        if load_error_timer then load_error_timer:kill() end
+        load_error_timer=mp.add_timeout(6,function()
+            load_error_timer=nil
+            mp.set_property_native('user-data/viewer/load-error-visible',false)
+        end)
+    end
 end)
 mp.observe_property('user-data/viewer/image-stream-status','native',function(_,state)
     if state and state.phase=='error' then

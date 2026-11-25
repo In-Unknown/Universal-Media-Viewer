@@ -36,6 +36,15 @@ public:
         DWORD wait=WaitForSingleObject(process.hProcess,60000),code=1;
         if(wait==WAIT_OBJECT_0)GetExitCodeProcess(process.hProcess,&code);
         CloseHandle(job);WaitForSingleObject(process.hProcess,2000);CloseHandle(process.hProcess);
+        // The isolated renderer can still hold a scratch handle while it
+        // publishes the TIFF. Once its process has exited, remove any staging
+        // copy of the source instead of retaining private input in cache.
+        for(int attempt=0;attempt<10;++attempt){
+            std::error_code cleanup;
+            std::filesystem::remove_all(output.wstring()+L".work",cleanup);
+            if(!cleanup)break;
+            Sleep(20);
+        }
         if(wait!=WAIT_OBJECT_0||code){
             std::error_code ignored;std::filesystem::remove(output,ignored);std::filesystem::remove(output.wstring()+L".pending",ignored);
             std::filesystem::remove_all(output.wstring()+L".work",ignored);

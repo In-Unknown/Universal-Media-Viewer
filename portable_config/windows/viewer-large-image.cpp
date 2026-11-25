@@ -90,6 +90,7 @@ class Reader {
 public:
     int w=0,h=0;bool hdr=false,hasAlpha=false,nativeHalf=false;std::string primaries="bt.709";virtual ~Reader()=default;
     bool vector=false;double logicalWidth=0,logicalHeight=0;
+    double displayWidth=0,displayHeight=0;std::string displayUnit;
     virtual void renderTile(int,int,int,int,void*){throw std::runtime_error("Not a vector reader");}
     virtual void rows(int y,int n,std::vector<Pixel>& out)=0;
     virtual void packedRows(int y,int n,void* dst){
@@ -202,6 +203,8 @@ static std::unique_ptr<Reader> reader(const fs::path& p){
     if((magic[0]=='I'&&magic[1]=='I'&&(magic[2]==42||magic[2]==43)&&magic[3]==0)||
        (magic[0]=='M'&&magic[1]=='M'&&magic[2]==0&&(magic[3]==42||magic[3]==43)))return std::make_unique<TiffReader>(p);
 #ifdef VIEWER_VECTOR
+    auto extension=p.extension().wstring();for(auto& c:extension)c=towlower(c);
+    if(extension==L".ai"&&magic[0]=='%'&&magic[1]=='P'&&magic[2]=='D'&&magic[3]=='F')return std::make_unique<IllustratorPdfReader>(p);
     return std::make_unique<SvgReader>(p);
 #else
     throw std::runtime_error("Image content is neither EXR nor TIFF");

@@ -11,7 +11,8 @@
 
 每个包内的 `RELEASE-MANIFEST.json` 记录基准提交、工作树是否干净、文件大小和 SHA-256。发布目录另有 `SHA256SUMS.txt`。生成目录 `release/dist/` 已被 Git 忽略。
 
-AI/EPS 的 Ghostscript 运行时按 `document-codecs/runtime.json` 逐文件校验并完整打包，包含渲染所需的 `.ps` 程序文件；缺文件或哈希不符会使构建失败。AI 目前可读取带 PDF 兼容内容或 PostScript 内容的文件，不能宣称支持只含 Illustrator 私有数据的全部 AI 文件。
+AI/EPS 的 Ghostscript 运行时按 `document-codecs/runtime.json` 逐文件校验并完整打包，包含渲染所需的 `.ps` 程序文件；缺文件或哈希不符会使构建失败。带 PDF 兼容内容的 AI 由 MuPDF 按缩放级别重绘视窗块，PostScript AI/EPS 仍按固定 144 DPI 渲染；只含 Illustrator 私有数据的文件不能宣称兼容。
+矢量瓦片缓存以连接代次隔离切换前后的 GPU 槽位；信息栏显示 AI 画板 pt 尺寸、具有明确内在尺寸的 SVG 的 CSS px 尺寸，不把虚拟瓦片宽高标作像素分辨率。
 
 ## 构建
 

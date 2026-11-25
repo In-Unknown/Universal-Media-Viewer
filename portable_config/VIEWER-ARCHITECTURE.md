@@ -503,6 +503,17 @@ SVG 使用独立运行库的 `viewer-vector-worker`，复用现有图像瓦片�
 最高允许倍率、SVG 与普通图片切换、真实窗口像素及缩略图。复杂滤镜和字体
 仍需更多样例覆盖；首帧或文件扩展名匹配不代表完整格式兼容。
 
+PDF 兼容型 AI 的画板边界来自 PDF point（1/72 英寸），按视窗矢量重绘；
+144 DPI 只决定初始显示比例，不是文件的像素分辨率。信息栏显示画板的 pt
+尺寸。SVG 有明确的内在宽高时显示转换后的 CSS px 尺寸；仅有 viewBox
+而没有内在宽高时不显示尺寸。两者都不把 524288 的虚拟瓦片地址空间标作
+图片像素。普通光栅图仍显示实际像素宽高。
+
+瓦片 worker 的每次连接都有独立代次。GPU 槽位除坐标外还记录代次；
+切换文件后重连时，旧槽位在当前连接的可见瓦片重送前不能被采样。
+`tests/ai-vector-dynamic.py` 用合成 AI/PNG 对照放大和往返后的窗口像素；
+`tests/image-packet-handoff.py` 检查切换期间旧帧及普通图片交接。
+
 
 ## Performance audit: navigation and operation feedback (2026-11-23)
 

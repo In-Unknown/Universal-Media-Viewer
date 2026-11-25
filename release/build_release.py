@@ -28,6 +28,7 @@ EXCLUDE_SOURCE_SUFFIXES = {
 EXCLUDE_RUNTIME_SUFFIXES = {".c", ".cpp", ".h", ".cs", ".o", ".obj", ".pdb", ".ilk", ".lib", ".a", ".po", ".ps", ".upp", ".rst"}
 FFMPEG_REL = PurePosixPath("portable_config/windows/ffmpeg")
 DOCUMENT_REL = PurePosixPath("portable_config/windows/document-codecs")
+VECTOR_REL = PurePosixPath("portable_config/windows/vector-runtime")
 
 
 def git(*args: str) -> str:
@@ -128,6 +129,22 @@ def verified_document_runtime() -> set[PurePosixPath]:
     return paths
 
 
+def verified_vector_runtime() -> set[PurePosixPath]:
+    manifest_rel = VECTOR_REL / "worker-runtime.json"
+    manifest = json.loads(local_file(manifest_rel).read_text(encoding="utf-8"))
+    paths = {manifest_rel}
+    for entry in manifest["files"]:
+        name = PurePosixPath(entry["name"])
+        if name.is_absolute() or ".." in name.parts or len(name.parts) != 1:
+            raise RuntimeError("Invalid vector runtime path")
+        rel = VECTOR_REL / name
+        file = local_file(rel)
+        if file.stat().st_size != entry["bytes"] or sha256(file).lower() != entry["sha256"].lower():
+            raise RuntimeError("Vector runtime hash mismatch: " + str(rel))
+        paths.add(rel)
+    return paths
+
+
 def validate_runtime(paths: set[PurePosixPath]) -> None:
     required = {
         PurePosixPath("mpv.exe"), PurePosixPath("portable_config/mpv.conf"),
@@ -145,6 +162,8 @@ def validate_runtime(paths: set[PurePosixPath]) -> None:
         PurePosixPath("portable_config/windows/document-codecs/viewer-document-codecs.exe"),
         PurePosixPath("portable_config/windows/document-codecs/gswin64c.exe"),
         PurePosixPath("portable_config/windows/document-codecs/runtime.json"),
+        PurePosixPath("portable_config/windows/vector-runtime/viewer-vector-worker.exe"),
+        PurePosixPath("portable_config/windows/vector-runtime/worker-runtime.json"),
     }
     policy = json.loads((ROOT / "portable_config/windows/shell-policy.json").read_text(encoding="utf-8"))
     required.update(PurePosixPath("portable_config/windows") / policy[key] for key in
@@ -341,7 +360,7 @@ def upload(repo: str, tag: str, commit: str, assets: list[Path], publish: bool) 
         body = ("Windows x64 发布包。\n\n"
                 "- 便携版：下载 `*-portable.zip`，解压后运行 `mpv.exe`；启动后后台维护当前用户的文件关联。删除主程序后，守护程序会清理仍由该目录拥有的注册项并退出。\n"
                 "- 安装版：下载 `*-setup.exe`，使用中文向导选择位置；默认启用文件关联维护，卸载时停止进程并处理资源管理器占用的文件。\n"
-                "- AI/EPS：完整打包 Ghostscript 运行时，支持可渲染的 PDF 兼容型或 PostScript 型 AI。\n"
+                "- AI：PDF 兼容型按视窗矢量重绘；PostScript 型 AI/EPS 使用完整打包的 Ghostscript 运行时。\n"
                 "- `*-source.zip` 为单独整理的源码包；`SHA256SUMS.txt` 用于校验下载。\n\n"
                 "缺失的媒体组件会在启动时按锁定版本下载并校验。若 Windows 拒绝修改受保护的默认应用，请在系统设置中手动选择。")
         payload = {"tag_name": tag, "target_commitish": commit, "name": tag, "draft": True,
@@ -398,6 +417,7 @@ def main() -> None:
     runtime.update(PurePosixPath(file.name) for file in ROOT.glob("*.dll") if file.is_file())
     runtime.update(verified_media_tools())
     runtime.update(verified_document_runtime())
+    runtime.update(verified_vector_runtime())
     validate_runtime(runtime)
     source = {path for path in tracked if source_path(path)}
     for path in source:

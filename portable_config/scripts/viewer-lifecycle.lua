@@ -10,6 +10,7 @@ local function check()
         pending=nil
         if not mp.get_property_native('idle-active',false) then return end
         if mp.get_property_native('user-data/viewer/native-dialog-open',false) then check();return end
+        if mp.get_property_native('user-data/viewer/load-error-visible',false) then check();return end
         mp.commandv('quit')
     end)
 end

@@ -10,7 +10,7 @@ root=Path(__file__).resolve().parent;tc=Path('C:/msys64/mingw64');out=root/'vect
 <alias><family>monospace</family><prefer><family>Consolas</family></prefer></alias>
 </fontconfig>''')
 log=root.parent/'cache/runtime/format-expansion/vector-worker-build.log';log.parent.mkdir(parents=True,exist_ok=True)
-flags=subprocess.check_output([str(tc/'bin/pkg-config.exe'),'--cflags','--libs','librsvg-2.0','OpenEXR','lcms2','libtiff-4'],text=True)
+flags=subprocess.check_output([str(tc/'bin/pkg-config.exe'),'--cflags','--libs','librsvg-2.0','OpenEXR','lcms2','libtiff-4','mupdf'],text=True)
 target=out/'viewer-vector-worker.exe';nextfile=out/'viewer-vector-worker-next.exe'
 r=subprocess.run([str(tc/'bin/g++.exe'),'-std=c++17','-O3','-municode','-pthread','-DVIEWER_VECTOR',str(root/'viewer-large-image.cpp'),'-o',str(nextfile)]+shlex.split(flags)+['-lws2_32','-lbcrypt','-lole32','-luuid','-lwindowscodecs','-lshell32','-lshlwapi'],capture_output=True)
 log.write_bytes(r.stdout+r.stderr)
@@ -20,7 +20,7 @@ nextfile.rename(target)
 for p in out.glob('retired-*.exe'):
     try:p.unlink()
     except OSError:pass
-queue=[target];seen=set();packages=set()
+queue=[target];seen=set();packages={'mingw-w64-x86_64-mupdf'}
 while queue:
     binary=queue.pop();r=subprocess.run([str(tc/'bin/objdump.exe'),'-p',str(binary)],capture_output=True,text=True)
     for name in re.findall(r'DLL Name:\s+(\S+)',r.stdout):

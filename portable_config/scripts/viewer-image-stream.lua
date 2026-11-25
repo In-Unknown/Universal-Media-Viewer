@@ -88,7 +88,8 @@ local function create(path,warm)
     local entry={path=path,identity=id,cost=cost,stem=stem,ready=stem..'.json',request=stem..'.view',status=stem..'.status'}
     pool[path]=entry
     local detected=content.read(path)
-    local vector=(detected and detected.format=='svg') or (not detected and path:lower():match('%.svg$'))
+    local vector=(detected and (detected.format=='svg' or detected.format=='ai')) or
+        (not detected and path:lower():match('%.svg$'))
     local args={vector and vector_helper or helper,'--tiles',path,entry.ready,entry.request,entry.status,
         utils.join_path(paths.cache,'image-pyramid'),tostring(mp.get_property_number('pid'))}
     if warm then args[#args+1]='prewarm' end
@@ -140,7 +141,7 @@ mp.add_hook('on_load',8,function(hook)
     if not detected and vector_helper and path:lower():match('%.svg$') then ext='svg' end
     -- TIFF's saved composite uses one decoder/presentation contract regardless
     -- of whether its height happens to cross a GPU texture-limit threshold.
-    if ext~='exr' and ext~='tif' and ext~='tiff' and ext~='svg' then return end
+    if ext~='exr' and ext~='tif' and ext~='tiff' and ext~='svg' and ext~='ai' then return end
     local m=metadata.read(path)
     discover(source,source.path(path))
     hook:defer()
@@ -222,7 +223,8 @@ mp.add_hook('on_load',8,function(hook)
             TABLE_HEIGHT=math.ceil(info.page_count/1024),SLOT_COUNT=info.cache_columns*info.cache_rows,
             CACHE_COLUMNS=info.cache_columns,LEVEL_COUNT=info.level_count,PAGE_COUNT=info.page_count,
             PAGE_ZERO=string.rep('0',1024*math.ceil(info.page_count/1024)*8),
-            SLOT_ZERO=string.rep('0',info.cache_columns*info.cache_rows*32)}
+            SLOT_ZERO=string.rep('0',info.cache_columns*info.cache_rows*32),
+            SLOT_GENERATION_ZERO=string.rep('0',info.cache_columns*info.cache_rows*8)}
         code=code:gsub('@([A-Z_]+)@',function(key)return tostring(assert(values[key]))end)
         -- Both packet and ordinary-image paths must live in one hook object:
         -- libplacebo SAVE/BIND intermediates are local to a shader file.

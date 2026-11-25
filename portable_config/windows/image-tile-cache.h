@@ -219,13 +219,14 @@ struct Slot {int id=-1;uint64_t used=0;bool pinned=false;};
 class Uploads {
     std::vector<float> planes;
     uint64_t sequence=0,tick=0;
+    uint32_t generation=0;
     std::vector<Slot> slots;
     std::unordered_map<int,int> resident;
     std::unordered_set<int> replay;
 public:
     uint64_t sentBytes=0,packets=0,uploaded=0,hits=0;
     explicit Uploads(int count):planes(size_t(packetWidth)*packetHeight*4),slots(count){}
-    void reconnect(){for(const auto& entry:resident)replay.insert(entry.first);}
+    void reconnect(){++generation;for(const auto& entry:resident)replay.insert(entry.first);}
     bool has(int id){if(replay.count(id))return false;auto i=resident.find(id);if(i==resident.end())return false;slots[i->second].used=++tick;return true;}
     void put(size_t i,Pixel p){size_t n=size_t(packetWidth)*packetHeight;planes[i]=p.g;planes[n+i]=p.b;planes[2*n+i]=p.r;planes[3*n+i]=p.a;}
     bool send(SOCKET client,Pyramid& source,const std::vector<Key>& keys,bool pin,bool clear=false,const std::unordered_set<int>& protectedPages={}){
@@ -242,7 +243,7 @@ public:
             if(missing.size()==batch)break;
         }
         if(missing.empty()&&!clear)return true;
-        ++sequence;put(0,{float(sequence%1024),float(sequence/1024),float(missing.size()),1});put(1,{877,319,0,1});
+        ++sequence;put(0,{float(sequence%1024),float(sequence/1024),float(missing.size()),float(generation)});put(1,{877,319,0,1});
         // Three exactly representable half-float integers identify this source
         // instance. A retained packet from the previous file must not initialize
         // the next shader's storage before the new decoder supplies a frame.
@@ -289,6 +290,7 @@ static int run(int argc,wchar_t** argv){
     int size=sizeof(address);getsockname(server,(sockaddr*)&address,&size);auto token=key(path)+std::to_string(GetCurrentProcessId());
     atomicText(ready,"{\"protocol\":5,\"packet_token\":"+std::to_string(GetCurrentProcessId())+",\"kind\":\"tiles\",\"encoding\":\"extended-srgb-f32-premul\",\"primaries\":\""+r->primaries+"\",\"width\":"+std::to_string(sourceWidth)+",\"height\":"+std::to_string(sourceHeight)+
         ",\"vector\":"+(vector?"true":"false")+",\"logical_width\":"+std::to_string(vector?r->logicalWidth:sourceWidth)+",\"logical_height\":"+std::to_string(vector?r->logicalHeight:sourceHeight)+
+        ",\"display_width\":"+std::to_string(r->displayWidth)+",\"display_height\":"+std::to_string(r->displayHeight)+",\"display_unit\":\""+r->displayUnit+"\""+
         ",\"atlas_width\":1024,\"atlas_height\":1025,\"frame_bytes\":16793600,\"cache_columns\":"+std::to_string(columns)+",\"cache_rows\":"+std::to_string(rows)+",\"page_count\":"+std::to_string(pixels.pages)+
         ",\"level_count\":"+std::to_string(pixels.layers.size())+",\"resident\":"+(full?"true":"false")+",\"source_cache_mib\":"+std::to_string(pixels.bytes/1048576.)+",\"decode_ms\":"+std::to_string(decodeMs)+",\"url\":\"http://127.0.0.1:"+std::to_string(ntohs(address.sin_port))+"/"+token+"\"}");
     std::thread watchdog([&]{while(!stopping&&WaitForSingleObject(parent,200)==WAIT_TIMEOUT){}stopping=true;closesocket(server);});

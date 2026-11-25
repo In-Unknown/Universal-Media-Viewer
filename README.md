@@ -1,6 +1,7 @@
 # mpv Viewer
 
 Windows x64 图片、视频和音频查看器，基于 mpv，包含图片缩放与色彩管理、音视频播放界面、缩略图和文件关联集成。
+PDF 兼容型 Adobe Illustrator `.ai` 按当前视窗的缩放比例重绘矢量内容；PostScript 型 AI/EPS 使用固定分辨率渲染。
 
 ## 下载与安装
 
