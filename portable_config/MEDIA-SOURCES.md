@@ -17,7 +17,7 @@ DDX remains unresolved and is not mapped to DDS by filename alone.
 | RAW and camera suffixes | LibRaw via FreeImage, full-resolution RGB48 with linear sRGB ICC; synthetic CFA DNG validated, not a full camera-model corpus |
 | G3 | Raw Group 3 fax, conventional 1728-column layout; exact monochrome pixel oracle. Arbitrary headerless widths cannot be inferred reliably |
 | WMF | Windows metafile rasterization; placeable bounds/checksum/units validated and explicit output size supplied |
-| AI/EPS | Ghostscript renders the first artwork/page at 144 DPI to RGB48 TIFF; PDF-compatible and PostScript synthetic AI both tested. This is currently a fixed raster, not dynamic vector zoom |
+| AI/EPS | Ghostscript renders the first artwork/page at 144 DPI to RGB48 TIFF; PDF-compatible and PostScript synthetic AI both tested. Illustrator-only private data without a renderable PDF/PostScript representation is not supported. This is currently a fixed raster, not dynamic vector zoom |
 | SVG | Production lazy vector tiles, rerendered from parsed geometry at the requested mip level; see below |
 | PCD, RAS, SGI, PGX | Existing native decoders retained; added discovery/association entries, no new exhaustive corpus validation |
 | DDS, JLS, XWD, RGB/RGBA/BW | Extension-free native byte input; DDS, JPEG-LS, XWD and SGI content signatures select the reader |
@@ -593,7 +593,12 @@ does not create a backup of the previous UserChoice.
 icon/thumbnail handlers. Double-click the existing root `mpv-register.bat` to
 repair only this list across image, video and audio categories; there are no NCM
 branches. It calls `windows/repair-shell.ps1` and the native repair engine once,
-then exits. There is no installed login startup or resident association watcher.
+then exits. The installer can also enable the resident watcher for the original
+interactive user; it repairs the same format list at install time and on login.
+The portable player starts the same watcher asynchronously. When its own
+`mpv.exe` remains absent for five seconds, it removes the matching login Run
+value and user-level registrations still pointing to that copy, then exits.
+Protected Windows UserChoice entries may require a manual default-app change.
 
 The implementation separates policy (`association-policy.h`), ordinary registry
 repair (`association-registry.h`), the default-setting process
@@ -612,10 +617,13 @@ See `windows/third-party/ps-sfta/INTEGRATION.md` for review and promotion steps.
 Build with `windows/build-association-guard.ps1` and `windows/build-shell.ps1`.
 Run root `mpv-register.bat` after moving the installation or when registrations
 need repair. It requests elevation for machine-level thumbnail COM registration,
-removes obsolete journal-owned COM registrations and the former login startup,
+removes obsolete journal-owned COM registrations, preserves an enabled login watcher,
 and restores the old global notification policy only when still owned by us.
-The native engine defaults to `--once`; legacy `--watch` remains available only
-for explicitly invoked diagnostics. The normal repair does not enable it.
+The native engine defaults to `--once`. The installer enables `--watch` for the
+interactive user by default; portable launches start it without delaying playback.
+If Windows refuses a protected UserChoice change, the status JSON records the
+failure and the installer reports it. A newer Windows default-app hash scheme
+may require selecting mpv Viewer in Windows Settings.
 
 All application-owned generated data is inside `portable_config/cache/`:
 `covers-v2/` for Shell artwork, `runtime/` for transient images/dialog results and

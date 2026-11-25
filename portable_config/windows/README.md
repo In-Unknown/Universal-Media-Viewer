@@ -156,8 +156,15 @@ Original registry values are recorded in local `shell-state.json` before writes.
 `install-shell.ps1 -Restore` restores only values still matching this installation.
 The optional `-RepairDefaultsFor jfif` calls the shared, pinned PS-SFTA backend
 and verifies the actual Shell executable. Previous UserChoice values are not
-backed up. Root `mpv-register.bat` runs repair once and removes the former
-background startup. No association maintenance process remains running afterward.
+backed up. Root `mpv-register.bat` runs repair once and preserves an enabled
+watcher. The installer enables login association maintenance for the original
+interactive user by default, after elevated Shell registration. Setup reports
+failed default-app verification; see `../cache/associations/association-status.json`.
+Portable launches also bootstrap the current-user watcher after playback starts.
+The watcher removes its matching Run value and owned user-level associations
+when that copy's `mpv.exe` remains absent, and stops without touching other files.
+Windows may reject protected UserChoice changes, especially on versions not
+verified by the pinned backend.
 Policy, registry maintenance and third-party hash logic are separate modules.
 See [media sources and association maintenance](../MEDIA-SOURCES.md) for the
 contract, status paths, failure handling and verified Windows version.

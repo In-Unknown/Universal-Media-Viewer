@@ -19,6 +19,53 @@ namespace {
 std::filesystem::path directory(){wchar_t path[32768];DWORD n=GetModuleFileNameW(nullptr,path,32768);if(!n||n>=32768)return {};return std::filesystem::path(path).parent_path();}
 std::wstring userId(){HANDLE token=nullptr;if(!OpenProcessToken(GetCurrentProcess(),TOKEN_QUERY,&token))return {};DWORD bytes=0;GetTokenInformation(token,TokenUser,nullptr,0,&bytes);std::vector<BYTE> data(bytes);bool ok=GetTokenInformation(token,TokenUser,data.data(),bytes,&bytes)!=0;CloseHandle(token);if(!ok)return {};LPWSTR sid=nullptr;if(!ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(data.data())->User.Sid,&sid))return {};std::wstring result=sid;LocalFree(sid);return result;}
 std::string utf8(const std::wstring& text){int n=WideCharToMultiByte(CP_UTF8,0,text.data(),int(text.size()),nullptr,0,nullptr,nullptr);std::string result(n,0);WideCharToMultiByte(CP_UTF8,0,text.data(),int(text.size()),result.data(),n,nullptr,nullptr);return result;}
+void removeOwnedValue(const std::wstring& path,const wchar_t* name,const std::wstring& expected){
+    HKEY key=nullptr;if(RegOpenKeyExW(HKEY_CURRENT_USER,path.c_str(),0,KEY_QUERY_VALUE|KEY_SET_VALUE,&key)!=ERROR_SUCCESS)return;
+    DWORD type=0,bytes=0;LONG status=RegQueryValueExW(key,name,nullptr,&type,nullptr,&bytes);
+    if(status==ERROR_SUCCESS&&type==REG_SZ&&bytes<=65536){
+        std::vector<wchar_t> value(bytes/sizeof(wchar_t)+1);
+        if(RegQueryValueExW(key,name,nullptr,nullptr,reinterpret_cast<BYTE*>(value.data()),&bytes)==ERROR_SUCCESS&&
+           !_wcsicmp(value.data(),expected.c_str()))RegDeleteValueW(key,name);
+    }
+    RegCloseKey(key);
+}
+void cleanupRemovedPlayer(const std::filesystem::path& dir,const associations::Policy* policy){
+    const auto root=dir.parent_path().parent_path();
+    const auto command=L"\""+(root/L"mpv.exe").wstring()+L"\" -- \"%1\"";
+    removeOwnedValue(L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",L"mpv Viewer Associations",L"\""+(dir/L"media-association-guard.exe").wstring()+L"\" --watch");
+    if(!policy||_wcsicmp(associations::readValue(HKEY_CURRENT_USER,L"Software\\Classes\\"+policy->progId+L"\\shell\\open\\command",L"").c_str(),command.c_str()))return;
+    for(const auto& id:policy->accepted){
+        auto base=L"Software\\Classes\\"+id;
+        if(!_wcsicmp(associations::readValue(HKEY_CURRENT_USER,base+L"\\shell\\open\\command",L"").c_str(),command.c_str())){
+            removeOwnedValue(base+L"\\shell\\open\\command",L"",command);
+            removeOwnedValue(base+L"\\DefaultIcon",L"",L"%1");
+            removeOwnedValue(base+L"\\shellex\\IconHandler",L"",policy->icon);
+        }
+    }
+    removeOwnedValue(L"Software\\RegisteredApplications",L"mpv Viewer",L"Software\\mpv-viewer\\Capabilities");
+    for(const auto& format:policy->formats){
+        const auto& ext=format.first;const auto& kind=format.second;
+        const auto cls=L"Software\\Classes\\."+ext;
+        if(!_wcsicmp(associations::readValue(HKEY_CURRENT_USER,cls,L"").c_str(),policy->progId.c_str())){
+            removeOwnedValue(cls,L"",policy->progId);
+            removeOwnedValue(cls,L"PerceivedType",kind);
+            removeOwnedValue(cls,L"mpv-viewer-kind",kind);
+            removeOwnedValue(cls,L"TypeOverlay",L"");
+            removeOwnedValue(cls+L"\\OpenWithProgids",policy->progId.c_str(),L"");
+        }
+        for(const auto& base:{cls,L"Software\\Classes\\SystemFileAssociations\\."+ext}){
+            removeOwnedValue(base+L"\\shellex\\IconHandler",L"",policy->icon);
+            const auto thumb=base+L"\\shellex\\"+policy->thumbnailInterface;
+            removeOwnedValue(thumb,L"",policy->thumbnail);
+            removeOwnedValue(thumb,L"",policy->nativeThumbnail);
+            removeOwnedValue(thumb,L"",policy->svgThumbnail);
+        }
+        removeOwnedValue(L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts\\."+ext,L"ProgId",policy->progId);
+        removeOwnedValue(L"Software\\Classes\\Applications\\mpv.exe\\SupportedTypes",(L"."+ext).c_str(),L"");
+        removeOwnedValue(L"Software\\mpv-viewer\\Capabilities\\FileAssociations",(L"."+ext).c_str(),policy->progId);
+    }
+    SHChangeNotify(SHCNE_ASSOCCHANGED,SHCNF_IDLIST|SHCNF_FLUSHNOWAIT,nullptr,nullptr);
+}
 struct Runner {
     std::filesystem::path dir;
     std::filesystem::file_time_type formatsTime{},policyTime{};
@@ -84,17 +131,27 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
     Runner runner;runner.dir=dir;
     if(mode==L"--once")return runner.run()?0:1;
     if(mode!=L"--watch")return 2;
-    HANDLE mutex=CreateMutexW(nullptr,TRUE,(stem+L"-owner").c_str());if(!mutex)return 1;if(GetLastError()==ERROR_ALREADY_EXISTS){CloseHandle(mutex);return 0;}
+    HANDLE mutex=CreateMutexW(nullptr,FALSE,(stem+L"-owner").c_str());if(!mutex)return 1;
+    DWORD ownership=WaitForSingleObject(mutex,5000);if(ownership!=WAIT_OBJECT_0&&ownership!=WAIT_ABANDONED){CloseHandle(mutex);return 1;}
     HANDLE events[5]={CreateEventW(nullptr,TRUE,FALSE,(stem+L"-stop").c_str()),CreateEventW(nullptr,FALSE,FALSE,nullptr),CreateEventW(nullptr,FALSE,FALSE,nullptr),CreateEventW(nullptr,FALSE,FALSE,nullptr),FindFirstChangeNotificationW(dir.c_str(),FALSE,FILE_NOTIFY_CHANGE_LAST_WRITE|FILE_NOTIFY_CHANGE_FILE_NAME)};
     HKEY keys[3]{};const wchar_t* paths[]={L"Software\\Classes",L"Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\FileExts",L"Software\\mpv-viewer"};bool ok=true;
-    for(auto event:events)if(!event||event==INVALID_HANDLE_VALUE)ok=false;
+    for(int i=0;i<4;++i)if(!events[i]||events[i]==INVALID_HANDLE_VALUE)ok=false;
+    DWORD eventCount=events[4]&&events[4]!=INVALID_HANDLE_VALUE?5:4;
     for(int i=0;i<3&&ok;++i)if(RegCreateKeyExW(HKEY_CURRENT_USER,paths[i],0,nullptr,0,KEY_NOTIFY,nullptr,&keys[i],nullptr)!=ERROR_SUCCESS)ok=false;
     if(ok){
         for(int i=0;i<3;++i)RegNotifyChangeKeyValue(keys[i],TRUE,REG_NOTIFY_CHANGE_NAME|REG_NOTIFY_CHANGE_LAST_SET,events[i+1],TRUE);
-        runner.run();
-        while(true){DWORD result=WaitForMultipleObjects(5,events,FALSE,INFINITE);if(result==WAIT_OBJECT_0||result==WAIT_FAILED)break;
+        auto player=dir.parent_path().parent_path()/L"mpv.exe";ULONGLONG missingSince=0;
+        if(GetFileAttributesW(player.c_str())!=INVALID_FILE_ATTRIBUTES)runner.run();
+        while(true){DWORD result=WaitForMultipleObjects(eventCount,events,FALSE,5000);if(result==WAIT_OBJECT_0||result==WAIT_FAILED)break;
+            if(GetFileAttributesW(player.c_str())==INVALID_FILE_ATTRIBUTES){
+                if(!missingSince)missingSince=GetTickCount64();
+                if(GetTickCount64()-missingSince>=5000){cleanupRemovedPlayer(dir,runner.policy.get());break;}
+                continue;
+            }
+            missingSince=0;
+            if(result==WAIT_TIMEOUT)continue;
             int index=int(result-WAIT_OBJECT_0)-1;if(index<0||index>3)break;
-            if(index==3){if(!FindNextChangeNotification(events[4]))break;}
+            if(index==3){if(!FindNextChangeNotification(events[4])){FindCloseChangeNotification(events[4]);events[4]=INVALID_HANDLE_VALUE;eventCount=4;continue;}}
             else if(RegNotifyChangeKeyValue(keys[index],TRUE,REG_NOTIFY_CHANGE_NAME|REG_NOTIFY_CHANGE_LAST_SET,events[index+1],TRUE)!=ERROR_SUCCESS)break;
             if(WaitForSingleObject(events[0],100)==WAIT_OBJECT_0)break;
             runner.run();
