@@ -69,7 +69,6 @@ draw=function()
         if depth==1 and x+#panels*w>d.w-8*s then direction=-1 end
         layout={x=x,y=y,w=w,h=h,row=row,pad=pad,head=0,count=count,s=s,offset=offset,items={},mode=p.mode}
         p.layout=layout;layouts[depth]=layout
-        if depth==1 then glass.show(layout,d) end
     -- Soft outer shadow, translucent charcoal glass and a fine lit rim.
     style.shadow(a,x,y,w,h,9*s,s,.28)
     rect(a,x,y,w,h,'858585',158,9*s)
@@ -90,6 +89,7 @@ draw=function()
     if offset+count<#items then text(a,x+w/2,y+h-3*s,12*s,'⌄','CCCCCC') end
     style.scroll(a,{x=x+5*s,y=y+pad+head,w=w-10*s,h=count*row},offset*row,math.max(0,#items-count)*row,s)
     end
+    glass.show(layouts,d)
     local result={}
     for k,v in pairs(layouts[1]) do result[k]=v end
     result.panels=layouts

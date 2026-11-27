@@ -47,22 +47,35 @@ def restore(state):
             archive=owned(retired/item['path']);archive.parent.mkdir(parents=True,exist_ok=True)
             dest.replace(archive)
         if item['existed']:replace(saved,dest)
-    state['active']=False
-    STATE.write_text(json.dumps(state,indent=2),encoding='utf8')
+    if state.get('previous_deployment'):
+        previous=json.loads(owned(ROOT/state['previous_deployment']).read_text())
+        STATE.write_text(json.dumps(previous,indent=2),encoding='utf8')
+    else:
+        state['active']=False
+        STATE.write_text(json.dumps(state,indent=2),encoding='utf8')
     print('Restored previous runtime and config; replaced files archived in',retired)
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--rollback',action='store_true');args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--rollback',action='store_true');parser.add_argument('--upgrade',action='store_true');args=parser.parse_args()
     if args.rollback:
         state=json.loads(STATE.read_text())
         if not state['active']:raise RuntimeError('No active deployment')
         restore(state);return
-    if STATE.exists() and json.loads(STATE.read_text())['active']:raise RuntimeError('Already deployed; rollback before a new deployment')
+    previous=json.loads(STATE.read_text()) if STATE.exists() else None
+    if previous and previous['active']:
+        if not args.upgrade:raise RuntimeError('Already deployed; use --upgrade or rollback first')
+        for item in previous['files']:
+            dest=owned(ROOT/item['path'])
+            if not dest.exists() or sha(dest)!=item['installed_sha256']:
+                raise RuntimeError('Active deployment changed; preserving it: '+item['path'])
+    elif args.upgrade:
+        raise RuntimeError('No active deployment to upgrade')
     runtime=ROOT/'portable_config/cache/native-build/core-scene-build-runtime'
     manifest=json.loads((runtime/'runtime-manifest.json').read_text(encoding='utf-8-sig'))
     verified=json.loads((runtime/'validation.json').read_text())
     required={'test-scene-core','test-scene-color','test-viewer-scenes','test-scene-transitions',
               'test-compositor','test-viewer-ui','test-viewer-ui --scroll-only',
-              'test-zoom-cadence','test-info-switch-cadence','test-startup-focus'}
+              'test-zoom-cadence','test-info-switch-cadence','test-startup-focus',
+              'test-maximized-workarea'}
     if not required.issubset({t['test'] for t in verified['tests']}):raise RuntimeError('Verification suite is incomplete')
     if verified['executable_sha256']!=sha(runtime/'mpv.exe') or verified['manifest_sha256']!=sha(runtime/'runtime-manifest.json'):
         raise RuntimeError('Runtime differs from the completed verification')
@@ -75,13 +88,20 @@ def main():
         if Path(name).name!=name or Path(name).suffix.lower() not in ('.dll','.exe'):raise RuntimeError('Unsafe runtime filename')
         if sha(runtime/name)!=item['sha256']:raise RuntimeError('Runtime dependency hash mismatch')
     config=CONFIG.read_bytes()
-    if b'viewer-scenes=' in config:raise RuntimeError('Native scene setting already exists; preserving config')
+    if not args.upgrade and b'viewer-scenes=' in config:raise RuntimeError('Native scene setting already exists; preserving config')
     backup=owned(RECOVERY/datetime.datetime.now().strftime('%Y%m%d-%H%M%S'));backup.mkdir(parents=True)
-    newconfig=backup/'new-mpv.conf';newconfig.write_bytes(config.rstrip(b'\r\n')+BLOCK)
+    if args.upgrade:
+        if BLOCK.strip() not in config:raise RuntimeError('Active native scene setting changed; preserving config')
+        previous_file=backup/'previous-deployment.json'
+        previous_file.write_text(json.dumps(previous,indent=2),encoding='utf8')
+    else:
+        newconfig=backup/'new-mpv.conf';newconfig.write_bytes(config.rstrip(b'\r\n')+BLOCK)
     # DLLs first, executable second, activation config last.
     pairs=[(runtime/x['name'],ROOT/x['name']) for x in files if x['name']!='mpv.exe']
-    pairs += [(runtime/'mpv.exe',ROOT/'mpv.exe'),(newconfig,CONFIG)]
+    pairs += [(runtime/'mpv.exe',ROOT/'mpv.exe')]
+    if not args.upgrade:pairs.append((newconfig,CONFIG))
     state=dict(active=True,backup=backup.relative_to(ROOT).as_posix(),files=[])
+    if args.upgrade:state['previous_deployment']=previous_file.relative_to(ROOT).as_posix()
     for source,dest in pairs:
         rel=dest.relative_to(ROOT).as_posix();saved=owned(backup/rel)
         existed=dest.exists()

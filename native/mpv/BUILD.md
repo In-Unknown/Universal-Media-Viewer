@@ -18,6 +18,9 @@ python native/mpv/deploy-runtime.py
 MSYS2 defaults to `C:/msys64`; preparation/build accept `-Msys2`. Tests use the
 Windows Python runtime with Pillow, NumPy and windows-capture 2.0.1. The capture
 package can be isolated in `portable_config/cache/runtime/capture-tools`.
+The maximized-work-area check drives the same `viewer-window-target` command as
+the UI and compares the actual client rectangle with the selected monitor's
+`rcWork` before and after restoring the window.
 All test media are generated locally; captures target only each test's HWND.
 
 `renderer-lock.json` pins libplacebo 7.371.0 to commit

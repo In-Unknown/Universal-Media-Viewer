@@ -6,7 +6,8 @@ runtime=ROOT/'portable_config/cache/native-build/core-scene-build-runtime'
 report=runtime/'validation.json';results=[]
 for test in ('test-scene-core','test-scene-color','test-viewer-scenes',
              'test-scene-transitions','test-compositor','test-viewer-ui','test-viewer-ui --scroll-only',
-             'test-zoom-cadence','test-info-switch-cadence','test-startup-focus'):
+             'test-zoom-cadence','test-info-switch-cadence','test-startup-focus',
+             'test-maximized-workarea'):
     start=time.monotonic()
     name,*args=test.split()
     subprocess.run([sys.executable,'-X','utf8',str(ROOT/'native/mpv'/(name+'.py')),*args],cwd=ROOT,check=True,timeout=120)

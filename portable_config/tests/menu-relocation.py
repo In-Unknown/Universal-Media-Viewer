@@ -18,7 +18,9 @@ with Player(out) as p:
                 if (pointer['x'],pointer['y'])!=(x,y):continue
                 p.cmd('keypress','MBTN_RIGHT');time.sleep(.035)
                 menu=p.prop('user-data/viewer/context-menu-layout') or {}
-                if p.prop('user-data/viewer/context-menu-open') and abs(menu.get('x',-100)-x)<1:break
+                scale=max(1,min(4,p.prop('display-hidpi-scale') or 1))
+                expected=max(8*scale,min(x,d['w']-menu.get('w',0)-8*scale))
+                if p.prop('user-data/viewer/context-menu-open') and abs(menu.get('x',-100)-expected)<1:break
             else:raise AssertionError('Right click did not open at requested point')
             opts=p.prop('glsl-shader-opts')
             assert float(opts['viewer-menu-glass/enabled'])==1

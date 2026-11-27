@@ -263,10 +263,13 @@ def validate_native_build() -> str:
     return "native-build-validation"
 
 
-def installer(stage: Path, output: Path, version: str, base: str) -> Path:
+def installer(stage: Path, output: Path, version: str, base: str, portable: Path) -> Path:
     iscc = find_iscc()
     template = ROOT / "release/installer.iss"
-    defines = {"Stage": str(stage), "Version": version, "OutputDir": str(output), "InstallerBase": base}
+    defines = {"Stage": str(stage), "Version": version, "OutputDir": str(output),
+               "InstallerBase": base, "PortableSHA256": sha256(portable),
+               "PortableUrl": ("https://github.com/" + repository() + "/releases/download/v" +
+                               version + "/" + portable.name)}
     command = [str(iscc), *(f"/D{key}={value}" for key, value in defines.items()), str(template)]
     subprocess.run(command, cwd=ROOT, check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     result = output / (base + ".exe")
@@ -448,7 +451,7 @@ def main() -> None:
         stage_files(source_stage, source, version, commit, clean)
         make_zip(runtime_stage, portable, f"umv-{version}", epoch)
         make_zip(source_stage, source_zip, f"umv-{version}-source", epoch)
-        built = installer(runtime_stage, output, version, setup.stem)
+        built = installer(runtime_stage, output, version, setup.stem, portable)
         assert built == setup
     sums.write_text("".join(f"{sha256(path)}  {path.name}\n" for path in artifacts[:-1]), encoding="ascii")
     for path in artifacts:

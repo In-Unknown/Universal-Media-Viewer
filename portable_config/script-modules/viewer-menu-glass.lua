@@ -13,7 +13,7 @@ function M.hide()
     write({enabled=0});key=nil
     if original_preserve~=nil then mp.set_property_native('interpolation-preserve',original_preserve);original_preserve=nil end
 end
-function M.show(l,d)
+function M.show(layouts,d)
     local vo=mp.get_property('current-vo','')
     if vo~='gpu' and vo~='gpu-next' then M.hide();return end
     local function margin(side,size) return math.floor(size*mp.get_property_number('video-margin-ratio-'..side,0)+.5) end
@@ -23,13 +23,23 @@ function M.show(l,d)
     local bottom=math.min(d.h-(d.mb or 0),d.h-margin('bottom',d.h))
     local w,h=right-left,bottom-top
     if w<=0 or h<=0 then M.hide();return end
-    local nextkey=table.concat({l.x,l.y,l.w,l.h,w,h,left,top,l.s},':')
+    local parts={w,h,left,top,layouts[1].s}
+    for _,l in ipairs(layouts) do parts[#parts+1]=l.x;parts[#parts+1]=l.y;parts[#parts+1]=l.w;parts[#parts+1]=l.h end
+    local nextkey=table.concat(parts,':')
     if key==nextkey then return end
     local list=mp.get_property_native('glsl-shaders',{}) or {};local found=false
     for _,p in ipairs(list) do if p==shader then found=true end end
     if not found then list[#list+1]=shader;mp.set_property_native('glsl-shaders',list) end
     if original_preserve==nil then original_preserve=mp.get_property_native('interpolation-preserve',true);mp.set_property_native('interpolation-preserve',false) end
-    write({enabled=1,center_x=(l.x-left+l.w/2)/w,center_y=(l.y-top+l.h/2)/h,half_x=l.w/2/w,half_y=l.h/2/h,radius=9*l.s,spread=3*l.s})
+    local values={enabled=1,panel_count=math.min(#layouts,4),radius=9*layouts[1].s,spread=3*layouts[1].s}
+    for i=1,math.min(#layouts,4) do
+        local l=layouts[i];local suffix=i==1 and '' or tostring(i)
+        values['center_x'..suffix]=(l.x-left+l.w/2)/w
+        values['center_y'..suffix]=(l.y-top+l.h/2)/h
+        values['half_x'..suffix]=l.w/2/w
+        values['half_y'..suffix]=l.h/2/h
+    end
+    write(values)
     key=nextkey
 end
 mp.register_event('shutdown',M.hide)

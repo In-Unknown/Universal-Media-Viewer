@@ -35,7 +35,10 @@ Image.new('RGB',(320,200),(70,95,120)).save(out/'plain.jpg',quality=98,subsampli
 jpeg=(out/'plain.jpg').read_bytes();segment=b'ICC_PROFILE\0\x01\x01'+icc
 (out/'p3.jpg').write_bytes(jpeg[:2]+b'\xff\xe2'+(len(segment)+2).to_bytes(2,'big')+segment+jpeg[2:])
 report={}
-for build in ('stock','reference','native'):
+builds=['stock','native']
+if (ROOT/'portable_config/cache/native-build/core-reference-build-runtime/mpv.exe').is_file():
+    builds.insert(1,'reference')
+for build in builds:
     exe=ROOT/'mpv.exe' if build=='stock' else ROOT/('portable_config/cache/native-build/core-'+('reference' if build=='reference' else 'scene')+'-build-runtime/mpv.exe')
     state=ROOT/'.local-recovery/native-presentation/current.json'
     if build=='stock' and state.exists():

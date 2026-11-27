@@ -1,6 +1,31 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
 /* Included by w32_common.c. Every access runs on its window thread. No Lua
  * timer, HWND polling thread, or VO thread may advance this state machine. */
+#include "viewer_window_fit.h"
+static void viewer_fit_maximized_client(struct vo_w32_state *w32)
+{
+    static bool fitting;
+    if (fitting || w32->parent || w32->current_fs || !IsZoomed(w32->window) ||
+        IsIconic(w32->window)) return;
+    MONITORINFO monitor={.cbSize=sizeof(monitor)};
+    RECT outer={0}, local={0};POINT origin={0};
+    if (!GetMonitorInfoW(MonitorFromWindow(w32->window,MONITOR_DEFAULTTONEAREST),&monitor) ||
+        !GetWindowRect(w32->window,&outer) || !GetClientRect(w32->window,&local) ||
+        !ClientToScreen(w32->window,&origin)) return;
+    RECT client={origin.x,origin.y,origin.x+local.right,origin.y+local.bottom};
+    if (EqualRect(&client,&monitor.rcWork)) return;
+    struct vpw_fit_rect target=vpw_maximized_outer(
+        (struct vpw_fit_rect){outer.left,outer.top,outer.right,outer.bottom},
+        (struct vpw_fit_rect){client.left,client.top,client.right,client.bottom},
+        (struct vpw_fit_rect){monitor.rcWork.left,monitor.rcWork.top,
+                              monitor.rcWork.right,monitor.rcWork.bottom});
+    fitting=true;
+    SetWindowPos(w32->window,NULL,target.left,target.top,
+                 target.right-target.left,target.bottom-target.top,
+                 SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOSENDCHANGING);
+    fitting=false;
+}
+
 static void viewer_window_observe(struct vo_w32_state *w32)
 {
     if (!viewer_scene_enabled(w32->vo->global) || !w32->window || w32->parent)
@@ -8,6 +33,7 @@ static void viewer_window_observe(struct vo_w32_state *w32)
     struct vpw_state *s = &w32->viewer_window;
     if (s->phase == VPW_CLOSING || s->phase == VPW_DESTROYED)
         return;
+    viewer_fit_maximized_client(w32);
     RECT r = {0};
     uint64_t previous_epoch = s->epoch;
     GetClientRect(w32->window, &r);

@@ -2,6 +2,8 @@
 import json, sys, time
 from pathlib import Path
 from threading import Lock
+ROOT=Path(__file__).resolve().parents[2]
+sys.path.append(str(ROOT/'portable_config/cache/runtime/capture-tools'))
 import numpy as np
 import cv2
 from PIL import Image
@@ -26,9 +28,7 @@ probe[85:90, 110:175] = 1
 assert circle_ratio(probe) == 1
 assert abs(circle_ratio(cv2.resize(probe, (360, 100), interpolation=cv2.INTER_NEAREST)) - 1) > .045
 
-ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'portable_config/tests'))
-sys.path.append(str(ROOT/'portable_config/cache/runtime/capture-tools'))
 from player_session import Player
 from window_capture import window
 from windows_capture import WindowsCapture

@@ -182,6 +182,6 @@ if($RepairDefaultsFor.Count){
 & (Join-Path $PSScriptRoot 'cover-worker.exe') --repair-content-cache
 if($LASTEXITCODE){throw 'Content cache upgrade failed'}
 & (Join-Path $PSScriptRoot 'cover-worker.exe') --repair-image-icons
-if($LASTEXITCODE){throw 'Image icon cache upgrade failed'}
+if($LASTEXITCODE){Write-Warning 'Some old cached image icons could not be refreshed; file associations were registered.'}
 [ShellRefresh]::SHChangeNotify(0x08000000,0,[IntPtr]::Zero,[IntPtr]::Zero)
 Write-Output ('Installed category icons and thumbnail providers for '+(@($formats.image).Count+@($formats.video).Count+@($formats.audio).Count)+' extensions. Registry backup: '+$statePath)

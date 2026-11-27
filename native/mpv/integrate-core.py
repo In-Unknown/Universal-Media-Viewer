@@ -23,6 +23,7 @@ def main():
             (SOURCE/'misc'/(dest+ext)).write_text(text.replace('"'+name+'.h"','"'+dest+'.h"'),encoding='utf8',newline='\n')
     shutil.copyfile(bridge/'viewer_presenter.inc',SOURCE/'video/out/viewer_presenter.inc')
     shutil.copyfile(bridge/'viewer_window.inc',SOURCE/'video/out/viewer_window.inc')
+    shutil.copyfile(bridge/'viewer_window_fit.h',SOURCE/'video/out/viewer_window_fit.h')
     for name in ('viewer_composition.cpp','viewer_composition.h'):
         shutil.copyfile(bridge/name,SOURCE/'video/out'/name)
     print('Native development core patch and owned modules installed; production executable untouched')

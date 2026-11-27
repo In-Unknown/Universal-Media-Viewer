@@ -247,7 +247,7 @@ Image zoom does not rebuild static chrome. Window dimensions/DPI and explicit dr
 
 The blue local path in the image drawer uses clipped text-run hit areas; a click selects the file in Explorer, while dragging still selects text. Hover uses Windows `IDC_HAND`, respecting the system pointer theme. Grab/grabbing pointers remain editable SVGs; `cursors/build-cursors.cjs` (Node + sharp) renders seven DPI sizes directly from the vectors into CUR files with matching palm hotspots.
 
-`viewer-menu-glass.lua` adds a rounded, localized OUTPUT shader only while the context menu is open on gpu/gpu-next. Coordinates account for video margins, zoom and pan. It blurs the media behind the translucent ASS surface; text stays sharp, and non-video UI beneath the menu is only tinted. Other video outputs retain the translucent surface. Shader sources are immutable per geometry: mpv caches parsed shaders by filename, so overwriting two alternating files left the blur at an old position from the third right-click onward. Each new geometry gets a unique process-specific filename; returning to identical geometry reuses its unchanged source. The module preserves unrelated user shaders, removes its hook on close, and deletes all owned temporary sources on shutdown. `tests/menu-glass.lua` models the filename cache and tests geometry reuse/cleanup; screenshot comparisons on gpu and gpu-next cover eight successive positions without residual blur outside the menu. Right-click while open dismisses the old menu and reopens the root at the pointer; pending input-binding timers are cancelled first.
+`viewer-menu.lua` computes every visible panel rectangle once in OSD viewport coordinates. `viewer-menu-glass.lua` consumes that complete layout and converts it to OUTPUT shader uniforms using the same viewport and video margins; the rounded blur covers the root and its submenus. The shader source is stable and compiled once; dynamic uniforms move the rectangles atomically without rewriting cached GLSL files. The module preserves unrelated shader options and restores interpolation when the menu closes. `tests/menu-glass.lua` checks repositioning and submenu geometry; `tests/menu-relocation.py` checks real menu movement. Other video outputs retain the translucent ASS surface without localized blur.
 
 Media switching and content validation: cover-worker must identify actual streams before invoking generic Shell thumbnail providers; extension labels never authorize a cover or determine its decoded kind. Successful covers carry a `.validated` marker; older entries are revalidated. `media-shell-v11.dll` and `viewer-taskbar-group-v3.dll` implement this policy and stable taskbar identity. A window adopts its first decoded media category as its taskbar group and retains it across subsequent files (including category changes); captions and content icons update without replacing AppID or temporarily reinstalling a fallback. Explorer may cache a combined group caption; do not change AppID to force that caption to refresh. `tests/content-identity.py` checks TypeScript, PNG and MPEG-TS sharing the `.ts` extension, and verifies HWND/AppID stability through image/video transitions. Video zoom controls use `no-osd` for buttons, slider dragging and reset, so no `video-zoom:` message overlays the title.
 
@@ -776,6 +776,12 @@ PrintWindow 在 DirectComposition 下与实际合成结果可能不同，不能�
 1. Win32 窗口线程是客户区尺寸、DPI、最大化/全屏/最小化及生命周期的唯一
    所有者。Lua 只向核心提交目标；音频比例约束也在窗口线程完成。旧的
    window-guard 拦截与音频定时 fit 不参与原生路径。
+   最大化的目标是当前显示器的 `rcWork` **客户区**，而不是外框或显示器
+   `rcMonitor`。每次窗口线程观察到最大化且未全屏时，用真实外框、客户区
+   与工作区求一次外框目标；尺寸已相等则不调用 `SetWindowPos`。校正调用
+   避免重复触发最大跟踪尺寸约束。`test-maximized-workarea.py` 从界面实际
+   使用的 `viewer-window-target` 命令进入最大化并检查还原后再次最大化；
+   启动参数直接设为最大化不能覆盖这条路径。
 2. `viewer-scene.lua` 汇集各脚本的 ASS 与位图。资源上传取得原生内存所有权，
    场景带窗口代次、媒体代次、尺寸、DPI 及完整布局就绪标记。非当前代次的
    非空片段不能混入新场景；未完成布局不能解锁首次窗口显示。
