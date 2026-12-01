@@ -47,6 +47,10 @@ def tracked_paths() -> set[PurePosixPath]:
     return paths
 
 
+def readme_screenshot(path: PurePosixPath) -> bool:
+    return path.parent == PurePosixPath(".docs/screenshots") and path.suffix.lower() == ".webp"
+
+
 def source_path(path: PurePosixPath) -> bool:
     parts = path.parts
     if not parts or parts[0] == "task-records" or parts[:2] == ("release", "dist"):
@@ -58,11 +62,13 @@ def source_path(path: PurePosixPath) -> bool:
     if path.suffix.lower() in EXCLUDE_SOURCE_SUFFIXES:
         return False
     if path.suffix.lower() in {".png", ".ico", ".jpg", ".jpeg", ".webp"}:
-        return parts[:2] == ("portable_config", "icons")
+        return parts[:2] == ("portable_config", "icons") or readme_screenshot(path)
     return True
 
 
 def runtime_path(path: PurePosixPath) -> bool:
+    if readme_screenshot(path):
+        return True
     parts = path.parts
     if not parts or parts[0] in {"native", "task-records", "release"}:
         return False

@@ -1,35 +1,87 @@
-# 媒体视听器（Universal Media Viewer，UMV）
+# 媒体视听器 · Universal Media Viewer（UMV）
 
-Windows x64 图片、视频和音频查看器，基于 mpv，包含图片缩放与色彩管理、音视频播放界面、缩略图和文件关联集成。
-PDF 兼容型 Adobe Illustrator `.ai` 按当前视窗的缩放比例重绘矢量内容；PostScript 型 AI/EPS 使用固定分辨率渲染。
+UMV 是一款 Windows x64 看图、看视频和听音乐的软件。用滚轮放大图片，在视频进度条上定位画面，或在听歌时搜索播放列表。
 
 ## 下载与安装
 
-从 [GitHub Releases](https://github.com/In-Unknown/mpv-viewer/releases) 下载对应版本：
+| Windows x64 · v0.3.0 | 如何开始 |
+| --- | --- |
+| **[下载安装版（EXE）][setup]** | 运行中文向导，选择安装位置。安装完成后从开始菜单打开「通用媒体视听器」，或直接双击已关联的媒体文件。 |
+| **[下载便携版（ZIP）][portable]** | 将整个压缩包解压到自己有写入权限的文件夹，再运行里面的 `umv.exe`。 |
 
-- **便携版** `*-portable.zip`：解压到可写目录，运行根目录的 `umv.exe`。启动后会在后台启用当前用户的关联维护；媒体分析组件缺失时会按锁定版本下载并校验。
-- **安装版** `*-setup.exe`：简体中文向导可选安装位置，内置 UMV 运行组件；FFmpeg 等按锁定规则下载，不再下载另一份完整便携包。安装器需要管理员权限来注册 Windows Shell 缩略图服务，并在 Windows“已安装的应用”中提供卸载入口。默认安装位置可写；如果自选位置，请确保播放器能写入缓存和依赖目录。
+[查看最新版本][latest] · [v0.3.0 更新说明][release] · [下载 SHA-256 校验文件][sums]
 
-安装器在开始菜单中显示“通用媒体视听器”，默认尝试把清单内的图片、视频和音频格式设为该程序的默认应用，并为当前登录用户启用关联守护程序；它会持续维护关联，可能覆盖后来选择的其他默认应用。安装时可取消该选项。便携版启动时也会启用同一守护程序。所属目录的 `umv.exe` 持续不存在时，守护程序会清除仍指向该目录的自启与当前用户关联项，然后退出；不会删除便携目录中的个人文件。Windows 若拒绝更改受保护的默认应用，仍需在系统设置中手动选择。
+安装版需要管理员权限来注册资源管理器缩略图服务。想沿用原来的默认播放器，可以在向导中取消文件关联维护；便携版首次启动也会启用关联维护。若 Windows 提示选择默认应用，可在「设置 → 应用 → 默认应用」中选择 UMV。
 
-卸载器会停止仍在运行的播放器组件，并删除应用缓存。资源管理器占用缩略图或图标 DLL 时，卸载器会关闭并重新启动本会话资源管理器以释放文件；不再要求重启计算机。安装目录中自行放入的文件会保留。
+## 看图、看视频、听音乐
 
-每个发布页提供 `SHA256SUMS.txt`。源码请下载同一发布页的 `*-source.zip`；它排除了预编译程序和本地测试记录。Git 历史仍含早期发布用二进制，不应将整个仓库或历史自动归档称为纯源码。
+### 图片：放大细节，对照前后两张
 
-## 从源码构建发布包
+在图片上滚动鼠标滚轮缩放，按住左键拖动画面。按 `1` 切到原始像素大小，适合检查纹理和文字；按 `←`、`→` 切换上一张、下一张。底栏可以看到格式、尺寸和当前序号。
 
-完整核心位于 `src/core/`，包含 mpv 源码及 UMV 修改。直接编辑源码；`native/mpv/` 保存构建和验证工具。核心生成物位于忽略的 `build/`，发行包位于 `release/dist/`。发布入口先增量编译，不依赖根目录旧 EXE。
+![UMV 图片窗口显示一张等高线地图，底栏列出 PNG 格式和图像尺寸](.docs/screenshots/image-view.webp)
 
-核心构建和验证流程见 [native/mpv/BUILD.md](native/mpv/BUILD.md)。Windows 发行包由 [release/build_release.py](release/build_release.py) 生成；详细依赖、上传方式及限制见 [release/README.md](release/README.md)。
+### 视频：控制进度和播放速度
+
+将鼠标移到窗口底部可以看到播放控件。点击时间轴跳到指定位置，按空格暂停或继续，双击画面切换全屏。鼠标停在倍率数字上时，滚动滚轮可调速，悬浮提示可查看当前倍率对应的视频帧率和音频采样率。
+
+![UMV 播放行星演示短片，底部显示进度、播放按钮和倍率控件](.docs/screenshots/video-playback.webp)
+
+### 音乐：在播放列表里找歌
+
+点击底栏的播放列表按钮，抽屉会定位到正在播放的曲目。点击搜索框输入歌名可以筛选列表；点击一行切歌，空格控制暂停和继续。图中是自制演示专辑 *Tidal Studies*。
+
+![UMV 音频界面，左侧显示专辑封面，右侧打开可搜索的四首曲目列表](.docs/screenshots/audio-playlist.webp)
+
+## 进阶用法
+
+### 连续浏览多个文件夹
+
+右键打开 **展平文件列表**，选择 **从当前展平** 或 **从父目录展平**。前者从当前文件夹开始，后者还能包含同级文件夹。UMV 先列本层文件，再依次深入子文件夹。切换范围后，当前图片或播放位置会保留；关闭展平即可回到当前文件夹的列表。
+
+### 查看文件信息和音频频谱
+
+按 `I` 打开详细信息；点击其中的本地文件路径，可以在资源管理器中定位该文件。播放音频或带音轨的视频时，将鼠标放在频谱上滚动，可以改变中线两侧的时间范围。下图显示播放位置前后各 3 秒。放大到极限时，整幅图的横向范围是一个源音频采样周期，48 kHz 音轨约为 20.8 微秒。
+
+![视频详情中频谱区域的局部截图，白线表示播放位置，两端标有负三秒和正三秒](.docs/screenshots/video-spectrum.webp)
+
+### 查看大图与矢量图
+
+检查长图时，可以先平移到目标位置，再按 `1` 查看原始像素。SVG 和带 PDF 兼容内容的 Illustrator `.ai` 文件会随缩放重新绘制可见区域。PostScript 型 AI/EPS 采用固定分辨率渲染，极端放大时可见像素。
+
+<details>
+<summary>更多操作、依赖与卸载</summary>
+
+- `F11` 切换全屏，`Ctrl+W` 关闭窗口。按 `/` 打开命令行，输入 `help` 查看命令。
+- 便携版内含 FFmpeg 和 ffprobe。安装版在启动后按需下载缺失的媒体组件并校验。
+- 文件关联维护可能覆盖后来为受管格式选择的默认应用。便携版删除主程序后，守护程序会清理仍归该目录所有的关联与自启项。
+- 安装版可从 Windows「已安装的应用」中卸载。缩略图组件被占用时，卸载器会重启资源管理器来释放文件。
+
+</details>
+
+## 源码结构与构建
+
+UMV 基于 mpv。播放器核心和 UMV 对核心的修改都在仓库中，窗口集成、界面脚本与发布工具分别维护。
+
+| 位置 | 从这里可以找到 |
+| --- | --- |
+| [`src/core/`](src/core/) | mpv 核心源码，以及 UMV 的播放调度、界面合成和窗口适配。 |
+| [`portable_config/`](portable_config/) | 图片、视频和音频界面，Lua 脚本、着色器及快捷键。[查看界面架构](portable_config/VIEWER-ARCHITECTURE.md) |
+| [`portable_config/windows/`](portable_config/windows/README.md) | 缩略图、文件关联与 Windows Shell 集成。 |
+| [`native/mpv/`](native/mpv/BUILD.md) | 核心构建环境、依赖版本和运行时验证流程。 |
+| [`release/`](release/README.md) | 打包脚本、安装向导、程序图标和发布流程。 |
+
+可以克隆仓库，或下载 [v0.3.0 源码包][source]。在 Windows 构建机上按[核心构建指南](native/mpv/BUILD.md)和[发布指南](release/README.md)准备依赖后，从仓库根目录运行：
 
 ```powershell
 python release/build_release.py --version 0.3.0
 ```
 
-构建脚本生成便携 ZIP、中文安装 EXE、单独的源码 ZIP 和 SHA-256 校验文件。上传到 GitHub Release 需在源码已提交且运行时验证记录有效的工作树中指定 `--upload --publish`；可使用环境变量令牌或本机 Git 凭据管理器。
+构建中间产物在 `build/`。最终的便携 ZIP、安装 EXE、源码 ZIP 和 `SHA256SUMS.txt` 在 `release/dist/`。发布脚本支持将已验证的产物上传到 GitHub Releases。程序图标的 SVG 源文件及版本轮换规则见[发布指南](release/README.md)。核心与随附第三方组件的版权及许可证保存在对应源码或运行包内。
 
-本项目含第三方组件，其版权和许可证文件随对应运行包保存。播放器核心和 Shell 集成的来源、锁定版本及测试边界分别记录在 `native/mpv/BUILD.md`、`portable_config/windows/README.md` 和 `portable_config/VIEWER-ARCHITECTURE.md`。
-
-## 程序图标
-
-应用图标来自 `release/assets/app-icons/` 的 16 个编号 SVG。当前功能版本使用 `01.svg`；后续大的功能版本按编号轮换，维修版本沿用当前图标。运行 `python release/build_app_icon.py --index 1` 会生成 Windows 多尺寸图标，并将其写入 `umv.exe`；发布脚本会核对 EXE、ICO 与选中的 SVG 一致。媒体文件类型图标独立维护。
+[setup]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.0/umv-0.3.0-windows-x64-setup.exe
+[portable]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.0/umv-0.3.0-windows-x64-portable.zip
+[latest]: https://github.com/In-Unknown/mpv-viewer/releases/latest
+[release]: https://github.com/In-Unknown/mpv-viewer/releases/tag/v0.3.0
+[sums]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.0/SHA256SUMS.txt
+[source]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.0/umv-0.3.0-source.zip
