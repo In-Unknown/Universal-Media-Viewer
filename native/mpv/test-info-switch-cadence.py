@@ -9,9 +9,10 @@ from window_capture import window
 from windows_capture import WindowsCapture
 out=ROOT/'portable_config/cache/native-build/info-switch-cadence';out.mkdir(parents=True,exist_ok=True)
 for i in (0,1):Image.new('RGB',(1600+i*200,1000),(30,75+i*30,120)).save(out/('fixture-'+str(i)+'.png'))
-state=json.loads((ROOT/'.local-recovery/native-presentation/current.json').read_text());stock=ROOT/state['backup']/'mpv.exe'
+from runtime_artifact import baseline_executable
+stock=baseline_executable()
 report=[]
-for build,exe in [('stock',stock),('fixed',ROOT/'portable_config/cache/native-build/core-scene-build-runtime/mpv.exe')]:
+for build,exe in [('stock',stock),('fixed',ROOT/'build/native/core-scene-build-runtime/mpv.exe')]:
  with Player(out/build,executable=exe,isolate_input=True,geometry='1600x1100+20+20',extra_args=['--gpu-api=d3d11',*(['--viewer-scenes=yes'] if build=='fixed' else []),str(out/'fixture-0.png')]) as p:
   p.wait(lambda:p.prop('user-data/viewer/mode')=='image');p.cmd('set_property','user-data/viewer/debug-info',True)
   p.cmd('script-message-to','viewer_ui','toggle-info');info=p.wait(lambda:p.prop('user-data/viewer/image-info'));time.sleep(.35)

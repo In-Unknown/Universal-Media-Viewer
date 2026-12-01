@@ -28,7 +28,7 @@ def generate(args,destination):
 generate(['-f','lavfi','-i','testsrc2=size=960x640:rate=30','-t','2','-c:v','libx264','-pix_fmt','yuv420p'],media/'source.mp4')
 generate(['-f','lavfi','-i','sine=frequency=440:duration=8','-i',str(media/'cover.jpg'),
           '-map','0:a','-map','1:v','-c:a','flac','-c:v','copy','-disposition:v','attached_pic'],media/'source.flac')
-exe=ROOT/'portable_config/cache/native-build/core-scene-build-runtime/mpv.exe'
+exe=ROOT/'build/native/core-scene-build-runtime/mpv.exe'
 report=[]
 for mode,extension in [('image','png'),('video','mp4'),('audio','flac')]:
     if len(sys.argv)>1 and sys.argv[1]!=mode:continue

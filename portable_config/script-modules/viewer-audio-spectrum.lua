@@ -22,30 +22,33 @@ local function prepare_input(item)
 end
 function M.set(item,release)
     local t=mp.get_property_native('current-tracks/audio') or {}
-    if M.path==item.path and M.audio_id==t.id then M.duration=item.duration or M.duration;prepare_input(item);return end
+    local rate=mp.get_property_number('viewer-audio-source-rate') or tonumber(t['demux-samplerate']) or 48000
+    if rate<=0 then rate=48000 end
+    if M.path==item.path and M.audio_id==t.id and M.rate==rate then M.duration=item.duration or M.duration;prepare_input(item);return end
     cancel()
     for _,t in pairs(M.tiles) do if release then release(t.path) end;os.remove(t.path) end
     M.path=item.path;M.duration=item.duration or 0;M.tiles={};M.rate=48000;M.errors=0;M.span=15;grid_key=nil;viewport=nil
     M.input=item.input or source.byte_input(item.path);prepare_input(item)
     M.target_step=nil;M.target_height=nil
     M.audio_id=t.id;M.has_audio=t.id~=nil;M.audio_index=tonumber(t['ff-index'])
-    M.rate=tonumber(t['demux-samplerate']) or 48000
-    if M.rate<=0 then M.rate=48000 end
+    M.rate=rate
 end
 function M.stop()
     cancel();for k,t in pairs(M.tiles) do if not t.ready then M.tiles[k]=nil end end
 end
 function M.clear() M.stop();M.path=nil;M.tiles={} end
-function M.zoom(delta,release)
-    -- Keep one-second detents at normal scales, then refine to tenths and
-    -- hundredths. Round on this decimal grid so the header never accumulates
-    -- floating-point noise and both audio/video stop at exactly +/- 0.01 s.
+function M.zoom(delta)
     local span=M.span
     local direction=delta<0 and -1 or 1
+    -- At maximum zoom the full window (twice span) covers one source sample.
+    local minimum=.5/M.rate
     for _=1,math.abs(delta) do
-        local probe=span+(direction<0 and -1e-7 or 1e-7)
-        local step=probe>=1 and 1 or probe>=.1 and .1 or .01
-        span=math.max(.01,math.min(math.max(15,M.duration/2),math.floor((span+direction*step)*100+.5)/100))
+        -- Use integer marks within each decimal decade. At a nondecimal
+        -- sample-period endpoint, zooming out selects the next full mark.
+        local decade=10^math.floor(math.log10(span)+(direction<0 and -1e-10 or 1e-10))
+        local step=math.min(1,decade)
+        local mark=direction<0 and math.ceil(span/step-1e-9)-1 or math.floor(span/step+1e-9)+1
+        span=math.max(minimum,math.min(math.max(15,M.duration/2),mark*step))
     end
     if span==M.span then return end
     M.span=span;M.revision=M.revision+1
@@ -117,8 +120,9 @@ function M.ensure(position,changed,release,bounds)
     -- At most the local neighborhood remains decoded. Revisiting a distant
     -- position regenerates bounded tiles rather than retaining a whole album.
     local retained={}
+    local keep=math.max(3*M.span,(radius+1)*tile_seconds)
     for index,t in pairs(M.tiles) do
-        if (t.finish<position-3*M.span or t.start>position+3*M.span) and (t.ready or t.failed) then
+        if (t.finish<position-keep or t.start>position+keep) and (t.ready or t.failed) then
             if release then release(t.path) end;os.remove(t.path);M.tiles[index]=nil
         elseif t.ready or t.failed then retained[#retained+1]={key=index,tile=t} end
     end

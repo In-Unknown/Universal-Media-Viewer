@@ -16,9 +16,11 @@ local function text_bounds(value,size,d)
     end
     return measured_bounds
 end
+local rate_label=assert(loadfile(mp.find_config_file('script-modules/viewer-rate-label.lua')))()
 local notices,serial={},0
 local collapsed={}
 local boost,boost_started=0,0
+local notice_speed
 local speed_suppressed_until,loaded_at=0,mp.get_time()
 local render,timer
 local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
@@ -113,6 +115,19 @@ render=function()
     end
     local states={}
     for index,notice in ipairs(displayed) do
+        local caption=notice.text
+        if notice.id=='playback-speed' and notice_speed then
+            local function width(value)
+                local bounds=text_bounds(value,20*s,d)
+                return bounds.x1-bounds.x0
+            end
+            local audio=mp.get_property('user-data/viewer/mode')=='audio'
+            local control=mp.get_property_native(audio and 'user-data/viewer/audio-layout/speed_label' or
+                'user-data/viewer/control-bounds/speed') or {}
+            local label=control.value==notice_speed and (control.label or control.text) or
+                rate_label(notice_speed,'','×',control.text_budget,width)
+            caption='播放速度 '..label
+        end
         local is_collapsed=collapsed[notice.text]
         local count=is_collapsed and counts[notice.text] or 1
         local age=now-notice.start
@@ -120,13 +135,13 @@ render=function()
         local phase=clamp(math.min(age/.22,(expiry-now)/.22),0,1)
         local eased=1-(1-phase)^3
         local units=0
-        for c in notice.text:gmatch('[%z\1-\127\194-\244][\128-\191]*') do units=units+(#c>1 and 1 or .55) end
+        for c in caption:gmatch('[%z\1-\127\194-\244][\128-\191]*') do units=units+(#c>1 and 1 or .55) end
         local w,h=math.min(d.w-24*s,math.max(144,units*20+36+(is_collapsed and 58 or 0))*s),42*s
         local x,y=-w+(w+16*s)*eased,(60+(index-1)*48)*s
         box(a,x,y,w,h,18)
-        text(a,x+20*s,y+h/2,20*s,notice.text,d)
+        text(a,x+20*s,y+h/2,20*s,caption,d)
         if is_collapsed then text(a,x+w-52*s,y+h/2,20*s,'×'..count,d) end
-        states[#states+1]={active=true,id=notice.id,text=notice.text,x=x,y=y,w=w,h=h,
+        states[#states+1]={active=true,id=notice.id,text=caption,x=x,y=y,w=w,h=h,
             progress=phase,persistent=expiry==math.huge,count=count}
     end
     mp.set_property_native('user-data/viewer/boost-hud',boost_state)
@@ -215,6 +230,14 @@ local properties={
     ['loop-playlist']=function(v) return (v==false or v=='no') and '已关闭列表循环' or '已开启列表循环' end,
     ['speed']=function(v) return string.format('播放速度 %g×',v) end,
 }
+-- Coalesce a burst while the boost observer catches up, then update one row.
+local speed_notice_timer=mp.add_timeout(.06,function()
+    if boost<=0 and mp.get_time()>speed_suppressed_until then
+        notice_speed=mp.get_property_number('speed',1)
+        show_toast(properties.speed(notice_speed),nil,'playback-speed')
+    end
+end)
+speed_notice_timer:kill()
 for property,format in pairs(properties) do
     local initialized,previous=false,nil
     mp.observe_property(property,'native',function(_,value)
@@ -224,9 +247,7 @@ for property,format in pairs(properties) do
         if (property=='loop-file' or property=='loop-playlist') and mp.get_property_native('user-data/viewer/mode')=='audio' then return end
         if property=='speed' then
             -- Boost and restoring its saved speed have their own feedback.
-            mp.add_timeout(.06,function()
-                if boost<=0 and mp.get_time()>speed_suppressed_until then show_toast(format(value)) end
-            end)
+            if not speed_notice_timer:is_enabled() then speed_notice_timer:resume() end
         else show_toast(format(value)) end
     end)
 end

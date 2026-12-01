@@ -1,9 +1,5 @@
-param([switch]$Restore, [string[]]$RepairDefaultsFor=@(), [switch]$SmallIconsOnly, [string[]]$ThumbnailExtensions=@())
+﻿param([switch]$Restore, [string[]]$RepairDefaultsFor=@(), [switch]$SmallIconsOnly, [string[]]$ThumbnailExtensions=@(), [switch]$MediaOpenPolicyOnly)
 $ErrorActionPreference='Stop'
-if(!$Restore -and !$ThumbnailExtensions.Count){
-    & (Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'ensure-media-tools.ps1')
-    if($LASTEXITCODE -ne 0){throw 'Media dependency installation failed'}
-}
 $root=[IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
 $statePath=Join-Path $PSScriptRoot 'shell-state.json'
 $cu=[Microsoft.Win32.Registry]::CurrentUser
@@ -35,7 +31,11 @@ function Remove-Value($key,$name){
 }
 Add-Type @'
 using System; using System.Runtime.InteropServices;
-public static class ShellRefresh { [DllImport("shell32.dll")] public static extern void SHChangeNotify(uint e,uint f,IntPtr a,IntPtr b); }
+public static class ShellRefresh {
+ [DllImport("shell32.dll")] public static extern void SHChangeNotify(uint e,uint f,IntPtr a,IntPtr b);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern IntPtr SendMessageTimeout(IntPtr hwnd,uint msg,UIntPtr wParam,string lParam,uint flags,uint timeout,out UIntPtr result);
+ public static void AttachmentPolicyChanged(){UIntPtr result;SendMessageTimeout(new IntPtr(0xffff),0x001a,UIntPtr.Zero,"Policy",2,2000,out result);}
+}
 '@
 if($Restore){
     foreach($v in $changes){
@@ -43,15 +43,41 @@ if($Restore){
         if(!$key){continue}
         try {
             if($key.GetValue($v.Name) -ne $v.Installed){continue}
-            if($v.Existed){$value=if($v.Kind -in @('Binary','None')){[byte[]]$v.Value}else{$v.Value};$key.SetValue($v.Name,$value,[Microsoft.Win32.RegistryValueKind]::$($v.Kind))}
+            if($v.Existed -and $null -ne $v.Value){
+                $value=$v.Value
+                if($v.Kind -in @('Binary','None')){$value=[byte[]]@($v.Value)}
+                $key.SetValue($v.Name,$value,[Microsoft.Win32.RegistryValueKind]::$($v.Kind))
+            }
             else{$key.DeleteValue($v.Name,$false)}
         }finally{$key.Dispose()}
     }
     [ShellRefresh]::SHChangeNotify(0x08000000,0,[IntPtr]::Zero,[IntPtr]::Zero)
+    [ShellRefresh]::AttachmentPolicyChanged()
     Write-Output 'Restored registry values still owned by this installation. Default-app choices may need reselecting in Windows Settings.'
     return
 }
 $formats=Get-Content (Join-Path $PSScriptRoot 'media-formats.json') -Raw | ConvertFrom-Json
+if(!$ThumbnailExtensions.Count -and !$SmallIconsOnly){
+    # Attachment Manager uses extension risk for Internet-zone files. This
+    # per-user media list preserves existing entries and the uninstall journal.
+    $riskPath='Software\Microsoft\Windows\CurrentVersion\Policies\Associations'
+    $riskKey=$cu.OpenSubKey($riskPath)
+    $currentRisk=if($riskKey){try{[string]$riskKey.GetValue('LowRiskFileTypes','')}finally{$riskKey.Dispose()}}else{''}
+    $riskTypes=@($currentRisk.Split(';') | Where-Object {$_})
+    $mediaExtensions=@($formats.image)+@($formats.video)+@($formats.audio)
+    foreach($extension in $mediaExtensions){
+        if($extension -notmatch '^[a-z0-9-]+$'){throw 'Invalid media extension in media-formats.json'}
+        $suffix='.'+$extension
+        if($suffix -notin $riskTypes){$riskTypes+=$suffix}
+    }
+    Set-Value $riskPath 'LowRiskFileTypes' ($riskTypes -join ';')
+    [ShellRefresh]::AttachmentPolicyChanged()
+    if($MediaOpenPolicyOnly){
+        [ShellRefresh]::SHChangeNotify(0x08000000,0,[IntPtr]::Zero,[IntPtr]::Zero)
+        Write-Output ('Updated Attachment Manager media policy: '+$mediaExtensions.Count+' formats')
+        return
+    }
+}
 $shellPolicy=Get-Content (Join-Path $PSScriptRoot 'shell-policy.json') -Raw | ConvertFrom-Json
 if($ThumbnailExtensions.Count){
     # Repair selected missing thumbnail hooks using existing COM registration.
@@ -119,7 +145,7 @@ Set-Value "HKLM\Software\Classes\CLSID\$coverClsid\InprocServer32" 'ThreadingMod
 # decoding still happens in timeout-controlled external helper processes.
 Set-Value "HKLM\Software\Classes\CLSID\$coverClsid" 'DisableProcessIsolation' 1 'DWord'
 Set-Value "Software\Classes\CLSID\$coverClsid" 'DisableProcessIsolation' 1 'DWord'
-foreach($exe in @('ffmpeg','ffprobe')){$resolved=Join-Path $PSScriptRoot ('ffmpeg/bin/'+$exe+'.exe');if(!(Test-Path -LiteralPath $resolved)){throw "Missing bundled tool: $resolved"};Set-Value 'Software\mpv-viewer' $exe $resolved}
+foreach($exe in @('ffmpeg','ffprobe')){$resolved=Join-Path $PSScriptRoot ('ffmpeg/bin/'+$exe+'.exe');if(Test-Path -LiteralPath $resolved){Set-Value 'Software\mpv-viewer' $exe $resolved}}
 # Keep one stable application identity when the supported-format list changes.
 # Do not rewrite or delete valid Windows UserChoice entries.
 # Do not set a user-wide Explorer notification policy for a media player.

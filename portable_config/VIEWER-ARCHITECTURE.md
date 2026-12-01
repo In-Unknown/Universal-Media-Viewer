@@ -60,6 +60,18 @@ test-audio-handoff.py plus check-audio-handoff.ps1 deliberately hold preloading 
 
 test-audio-drawers.py checks actual quality facts, panel independence, left drawer, context-menu arm order, rolling/pause/seek spectrum, cached drawing without full-scene repaint, switch-time selected tracks, and video restoration. The chirp fixture verifies different time windows; a separate 12-frame switching capture found no cover-colored background samples. Rolling spectrum uploads measured about 28/s with no overlay removals.
 
+The context menu draws its original ASS foreground into one owned layered window
+across the player boundary. The player shader supplies the video backdrop blur.
+Album art and playback controls continue to render underneath. The popup is
+created on first use, on a thread that pumps Windows messages even while hidden.
+The Lua timer consumes input already dispatched by this thread.
+
+Run menu-audio-input.py on a Windows desktop to exercise real mouse input. It
+checks the popup HWND and presented pixels above synthetic album art and the
+seek bar, clicks a menu action and then a player control, and closes the player
+with the menu visible. Pass the installed executable to test its configuration.
+
+
 Verification in the Codex workspace work directory: test-audio.py (formats/EQ), test-audio-contracts.py (motion/modes/drawers/search/input/cleanup), existing image/video/lifecycle regressions. Use hidden isolated mpv processes and preserve clipboard data. Do not restart the user's player.
 
 ## Image, video and shared operations
@@ -132,7 +144,7 @@ seekable, extension-free raw byte URL to prevent FFmpeg filename-biased probing.
 Directory discovery may use suffix hints for unknown content, separately from
 validation. `tests/content-routing.py` covers renamed images, videos, cover-bearing
 audio, reverse adapter renames, pixels, analysis and a real Shell thumbnail.
-Cover validation markers now contain `content-routing-v2`; old success/failure
+Cover validation markers now contain `content-routing-v3`; old success/failure
 markers can be retired with `cover-worker --repair-content-cache`. Cache pruning
 shares the generation lock and skips recently published entries, preserving
 their content category during concurrent thumbnail requests.
@@ -249,7 +261,29 @@ The blue local path in the image drawer uses clipped text-run hit areas; a click
 
 `viewer-menu.lua` computes every visible panel rectangle once in OSD viewport coordinates. `viewer-menu-glass.lua` consumes that complete layout and converts it to OUTPUT shader uniforms using the same viewport and video margins; the rounded blur covers the root and its submenus. The shader source is stable and compiled once; dynamic uniforms move the rectangles atomically without rewriting cached GLSL files. The module preserves unrelated shader options and restores interpolation when the menu closes. `tests/menu-glass.lua` checks repositioning and submenu geometry; `tests/menu-relocation.py` checks real menu movement. Other video outputs retain the translucent ASS surface without localized blur.
 
-Media switching and content validation: cover-worker must identify actual streams before invoking generic Shell thumbnail providers; extension labels never authorize a cover or determine its decoded kind. Successful covers carry a `.validated` marker; older entries are revalidated. `media-shell-v11.dll` and `viewer-taskbar-group-v3.dll` implement this policy and stable taskbar identity. A window adopts its first decoded media category as its taskbar group and retains it across subsequent files (including category changes); captions and content icons update without replacing AppID or temporarily reinstalling a fallback. Explorer may cache a combined group caption; do not change AppID to force that caption to refresh. `tests/content-identity.py` checks TypeScript, PNG and MPEG-TS sharing the `.ts` extension, and verifies HWND/AppID stability through image/video transitions. Video zoom controls use `no-osd` for buttons, slider dragging and reset, so no `video-zoom:` message overlays the title.
+Media switching and content validation: cover-worker must identify actual streams before invoking generic Shell thumbnail providers; extension labels never authorize a cover or determine its decoded kind. Successful covers carry a versioned `.validated` marker; older entries are revalidated. `media-shell-v12.dll` checks that marker before serving either icon or thumbnail. Until validation succeeds, its icon handler yields to Windows rather than publishing an extension-based UMV placeholder. Content keys include the first 4096 source bytes so a same-size, same-timestamp change in the header does not reuse an old cover. `viewer-taskbar-group-v3.dll` preserves taskbar identity. A window adopts its first decoded media category as its taskbar group and retains it across subsequent files (including category changes); captions and content icons update without replacing AppID or temporarily reinstalling a fallback. Explorer may cache a combined group caption; do not change AppID to force that caption to refresh. `tests/content-identity.py` checks TypeScript, PNG and MPEG-TS sharing the `.ts` extension, and `windows/test-media-icon.cpp` calls the actual COM icon and thumbnail interfaces for those three contents. Video zoom controls use `no-osd` for buttons, slider dragging and reset, so no `video-zoom:` message overlays the title.
+
+### 安装、窗口与菜单的状态所有者（2026-11-27）
+
+- 发布脚本只从已跟踪的源码、当前验证通过的原生运行时及锁定依赖构建包。
+  Windows PowerShell 5 在打包前解析全部安装和维护脚本。安装器内置 UMV
+  和目前尚无独立锁定下载包的运行组件；FFmpeg 按固定版本和 SHA-256
+  由现有依赖管理器从第三方来源获取，不再下载整个便携包。
+  `install-shell.ps1` 只负责 Shell 注册与旧值恢复，不等待第三方依赖下载；
+  关联守护进程只管理当前用户的默认应用。
+- 卸载按“停进程／守护、恢复注册、关闭本会话 Explorer、删除安装文件、
+  重启 Explorer”的次序。重启帮手不引用安装目录，并等待卸载器退出。
+  隔离 AppId 的完整测试检查每一阶段的实际结果；日志里的“无需重启”不能
+  单独代替 Explorer 进程恢复的断言。
+- 原生窗口线程拥有最大化的工作区客户矩形；Lua、UI 和菜单只提交目标。
+  菜单把全部可见面板作为同一布局传给一个着色器，不维护另一个独立遮罩
+  或延迟计算的边界。`tests/menu-cascade.py` 检查真实子菜单的面板数量，
+  `tests/menu-glass-pixels.py` 用合成棋盘检查主／子菜单区域的变化以及
+  子菜单外没有错位的模糊区域。
+- Shell 提供器只消费完整验证缓存；解码器和 ffprobe 在隔离工作进程中
+  判定实际流。扩展名只决定是否注册处理入口，不授予“可显示缩略图”的
+  资格。代码 `.ts`、PNG 改名 `.ts`、MPEG-TS 共享同一 COM 回归，另用
+  Windows `IShellItemImageFactory` 验证系统返回的缩略图结果。
 
 `viewer-folder-preview.lua` handles a separate Windows cache: composed folder
 covers. On local moving-video `file-loaded`, it asynchronously requests a forced
@@ -931,3 +965,12 @@ test-startup-focus.py 以独立合成图验证 open/never 两种窗口前台状�
 移除后恢复文件内循环。该测试未覆盖其他视频编码或跨文件循环。
 
 相邻媒体预读必须尊重解码器先前选定的输入地址。瓦片流的 rawvideo 参数与地址配套，普通媒体预读覆盖该地址会在返回矢量图时将其他编码的字节当作瓦片帧。回归使用 ai-real-revisit.py，在相邻图片停留两秒后返回并持续比较像素。
+
+## 完整核心源码工程（2026-11-30）
+
+当前权威核心源码为 `src/core/`。原 native/mpv/bridge 与 native/presentation 的实现
+已合并进 misc/viewer_*、video/out/viewer_*，不再在编译前复制或应用 scene-core.patch。
+前文补丁与缓存源码路径仅为历史记录。Lua/着色器及独立图片后端位置不变。
+核心构建输出为 build/native/core-scene-build；验证后的运行时暂存至 build/runtime。
+根目录不再保存播放器 EXE/DLL。release/build_release.py 先增量构建、验证源码清单与产物，
+再生成便携包、安装器和包含完整核心的源码包；deploy_local.py 从便携包替换实际运行目录。

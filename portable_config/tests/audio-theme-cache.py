@@ -58,7 +58,7 @@ end)
 if not ok then require('mp.msg').error(err) end
 mp.add_timeout(.05,function() mp.commandv('quit',ok and 0 or 1) end)
 '''.replace('PATHS', lua(paths)).replace('FIXTURE', lua(fixture)).replace('FOLDER', lua(folder)).replace('DEEP', 'true'), encoding='utf8')
-    command = [str(ROOT/'mpv.exe'), '--config-dir='+str(ROOT/'portable_config'), '--load-scripts=no',
+    command = [str(ROOT/'build/runtime/mpv.exe'), '--config-dir='+str(ROOT/'portable_config'), '--load-scripts=no',
                '--idle=yes', '--vo=null', '--ao=null', '--script='+str(script)]
     first = subprocess.run(command, capture_output=True, timeout=30)
     if first.returncode:

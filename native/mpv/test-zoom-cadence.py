@@ -11,12 +11,12 @@ from window_capture import window
 from windows_capture import WindowsCapture
 out=ROOT/'portable_config/cache/native-build/zoom-cadence';out.mkdir(parents=True,exist_ok=True)
 a=Image.new('RGB',(1600,1000),(30,70,110));ImageDraw.Draw(a).ellipse((650,350,950,650),fill=(235,30,30));a.save(out/'source.png')
-state=json.loads((ROOT/'.local-recovery/native-presentation/current.json').read_text())
-stock=ROOT/state['backup']/'mpv.exe'
+from runtime_artifact import baseline_executable
+stock=baseline_executable()
 report=[]
 for build in ('stock','native-off','native'):
  if len(sys.argv)>1 and sys.argv[1]!=build:continue
- exe=stock if build=='stock' else Path(os.environ.get('MPV_ZOOM_EXE',ROOT/'portable_config/cache/native-build/core-scene-build-runtime/mpv.exe'))
+ exe=stock if build=='stock' else Path(os.environ.get('MPV_ZOOM_EXE',ROOT/'build/native/core-scene-build-runtime/mpv.exe'))
  flags=[] if build=='stock' else ['--viewer-scenes='+('yes' if build=='native' else 'no')]
  with Player(out/build,geometry='1600x1100+20+20',executable=exe,isolate_input=True,extra_args=[*flags,'--gpu-api=d3d11',str(out/'source.png')]) as p:
   p.wait(lambda:p.prop('user-data/viewer/mode')=='image')

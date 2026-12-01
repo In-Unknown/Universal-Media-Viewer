@@ -1,7 +1,9 @@
-param([switch]$Interactive)
+﻿param([switch]$Interactive)
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 $directory=[IO.Path]::GetFullPath($PSScriptRoot)
+& (Join-Path $env:SystemRoot 'System32/WindowsPowerShell/v1.0/powershell.exe') -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $directory 'install-shell.ps1') -MediaOpenPolicyOnly
+if($LASTEXITCODE -ne 0){throw 'Media open policy repair failed'}
 $policy=Get-Content -LiteralPath (Join-Path $directory 'shell-policy.json') -Raw | ConvertFrom-Json
 $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
 $admin=([Security.Principal.WindowsPrincipal]::new($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)

@@ -1,4 +1,4 @@
-#include "../scene_store.h"
+#include "viewer_scene_store.h"
 
 #include <assert.h>
 #include <stdio.h>

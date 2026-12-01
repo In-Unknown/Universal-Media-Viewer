@@ -6,7 +6,7 @@ ROOT=Path(__file__).resolve().parents[2]
 fixture=ROOT/'portable_config/cache/media-compatibility'
 pipe=r'\\.\pipe\mpv-icons-'+str(os.getpid())
 startup=subprocess.STARTUPINFO();startup.dwFlags|=subprocess.STARTF_USESHOWWINDOW;startup.wShowWindow=0
-proc=subprocess.Popen([str(ROOT/'mpv.exe'),'--config-dir='+str(ROOT/'portable_config'),
+proc=subprocess.Popen([str(ROOT/'build/runtime/mpv.exe'),'--config-dir='+str(ROOT/'portable_config'),
     '--idle=yes','--keep-open=yes','--pause=yes','--script-opts=viewer_lifecycle-allow_idle=yes',
     '--autocreate-playlist=no','--geometry=900x700+6000+0','--focus-on=never',
     '--input-ipc-server='+pipe,'--log-file='+str(fixture/'taskbar-test.log')],startupinfo=startup)

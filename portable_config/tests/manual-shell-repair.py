@@ -8,7 +8,7 @@ HKCU=winreg.HKEY_CURRENT_USER
 
 def main():
     faults=[(r'Software\Classes\.png\shellex\IconHandler','',POLICY['iconHandler']),
-            (r'Software\Classes\io.mpv.file\shell\open\command','',f'"{ROOT / "mpv.exe"}" -- "%1"')]
+            (r'Software\Classes\io.mpv.file\shell\open\command','',f'"{ROOT / "build/runtime/mpv.exe"}" -- "%1"')]
     out=ROOT/'task-records/2026-11-18-portable-storage/verification';out.mkdir(parents=True,exist_ok=True)
     report_path=ROOT/'portable_config/cache/associations/repair-report.json'
     if report_path.exists():

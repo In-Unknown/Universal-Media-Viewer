@@ -18,7 +18,7 @@ image demuxer solely from a misleading filename, including MP3 with PNG artwork.
 
 After upgrading, `cover-worker.exe --repair-content-cache` retires obsolete
 validation/failure markers, keeping image files and notifying Shell. New success
-markers contain `content-routing-v2`; entries are reprobed on demand. Full
+markers contain `content-routing-v3`; entries are reprobed on demand. Full
 `install-shell.ps1` runs this migration before rectangular image-icon repair.
 To repair missing PSD/PSB thumbnail registration independently, run
 `& ./install-shell.ps1 -ThumbnailExtensions psd,psb` in PowerShell. This requires
@@ -176,7 +176,8 @@ The active small-icon adapter is `media-shell-v10.dll`, CLSID
 CLSID `{ADC48BB8-4AC5-40A2-B84D-132DC3E4B457}`.
 New class identities avoid requiring
 Explorer to unload a previously cached class. Do not delete older loaded DLLs.
-Content keys use `internal-content-v4`; cached `.kind` records reflect actual
+Content keys use `internal-content-v5` and hash the first 4096 source bytes in
+addition to file metadata. Cached `.kind` records reflect actual
 streams, including audio-only MP4. Audio/video thumbnail badges use the supplied
 category vectors; `TypeOverlay` suppresses the previous Windows application badge.
 Parent notifications refresh nested-folder views; Windows still chooses whether
@@ -410,4 +411,4 @@ available-width fitting, and the visible taskbar names through accessibility.
 
 Corner seam fix (v5): the Windows 10 shadow mask underlaps the opaque owner by two physical pixels, avoiding a bright desktop gap between the GDI region and the analytical shadow contour. `tests/window-corner-seam.c` compares actual GDI clipping against shadow alpha at all four corners and three sizes (previous mask: 120 light edge pixels; v5: 0 out of 228 checked). Audio/image/video clipping, resizing and fullscreen restoration pass the shared window tests.
 
-FFmpeg/ffprobe now live in `ffmpeg/bin/` (Gyan 8.1.2 static x64). They are downloaded automatically on first launch from the pinned Gyan release, verified by SHA-256, and ignored by Git. No Git LFS is required. The installer retains the license/README alongside them. See `../MEDIA-SOURCES.md` for the portable tool contract and test.
+FFmpeg/ffprobe live in `ffmpeg/bin/` (Gyan 8.1.2 static x64). The portable ZIP includes the verified binaries and their license/README. The setup EXE includes UMV and the other required local runtime files, while the first launch downloads FFmpeg/ffprobe from the pinned Gyan release and verifies the archive and executable SHA-256 values. These downloads are ignored by Git. No Git LFS is required. See `../MEDIA-SOURCES.md` for the portable tool contract and test.

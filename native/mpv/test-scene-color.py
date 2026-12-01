@@ -39,11 +39,10 @@ builds=['stock','native']
 if (ROOT/'portable_config/cache/native-build/core-reference-build-runtime/mpv.exe').is_file():
     builds.insert(1,'reference')
 for build in builds:
-    exe=ROOT/'mpv.exe' if build=='stock' else ROOT/('portable_config/cache/native-build/core-'+('reference' if build=='reference' else 'scene')+'-build-runtime/mpv.exe')
-    state=ROOT/'.local-recovery/native-presentation/current.json'
-    if build=='stock' and state.exists():
-        deployed=json.loads(state.read_text())
-        if deployed['active']:exe=ROOT/deployed['backup']/'mpv.exe'
+    exe = ROOT/'build/runtime/mpv.exe' if build=='stock' else (ROOT/'portable_config/cache/native-build/core-reference-build-runtime/mpv.exe' if build=='reference' else ROOT/'build/native/core-scene-build-runtime/mpv.exe')
+    if build=='stock':
+        from runtime_artifact import baseline_executable
+        exe=baseline_executable()
     report[build]={}
     for name in ('plain','p3'):
         with Player(out/(build+'-'+name),geometry='800x600+20+20',executable=exe,extra_args=[

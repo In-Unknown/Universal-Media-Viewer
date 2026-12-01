@@ -47,15 +47,19 @@ public:
         }
         auto id=cover::key(file);
         if(viewer_paths::ensure(cover::cache()).empty())id.clear();
-        selected=cover::cache()+L"\\"+id+L".ico";
-        bool ready=!id.empty()&&cover::exists(selected)&&cover::exists(cover::cache()+L"\\"+id+L".validated");
-        if(!ready)selected=base+L"\\..\\icons\\"+cover::kind(file)+L".ico";
-        if(!id.empty()){
-            auto stable=cover::shellIcon(id);
-            if(!ready||!cover::exists(stable))cover::publishIcon(selected,stable,!ready);
-            if(cover::exists(stable))selected=stable;
-            if(!ready)cover::enqueue(base,file,id);
+        auto stem=cover::cache()+L"\\"+id;
+        bool ready=!id.empty()&&cover::validated(stem);
+        if(!ready){
+            if(!id.empty())cover::enqueue(base,file,id);
+            selected.clear();
+            // Defer to the Shell's normal association icon until actual bytes
+            // have passed stream decoding. A .ts source file is not a video.
+            return S_FALSE;
         }
+        selected=stem+L".ico";
+        auto stable=cover::shellIcon(id);
+        if(!cover::exists(stable))cover::publishIcon(selected,stable,false);
+        if(cover::exists(stable))selected=stable;
         // Use a real ICO path: Explorer can reopen it when its image-list worker
         // outlives this COM instance. The worker updates this exact image-list
         // entry after replacing its initial category icon with the real cover.
@@ -98,7 +102,7 @@ public:
         auto id=cover::key(file);
         if(!id.empty()){
             auto png=cover::cache()+L"\\"+id+L".png";
-            if(!cover::exists(png)||!cover::exists(cover::cache()+L"\\"+id+L".validated"))
+            if(!cover::validated(cover::cache()+L"\\"+id))
                 if(cover::run(cover::directory(module)+L"\\cover-worker.exe",{L"--ensure",file},35000)!=0)return E_FAIL;
             cover::Pixels pixels;if(cover::load(png,pixels,std::min(1024U,std::max(1U,edge)))){cover::badge(pixels,cover::directory(module),cover::kind(file));*out=cover::bitmap(pixels);*alpha=WTSAT_ARGB;return *out?S_OK:E_FAIL;}
             return E_FAIL;

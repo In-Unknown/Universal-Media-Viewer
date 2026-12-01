@@ -9,10 +9,6 @@
 using namespace cover;
 static std::wstring base;
 static bool skipNative=false; // Diagnostic mode exercises the recovery path.
-static const std::wstring validationVersion=L"content-routing-v2";
-static bool validated(const std::wstring& stem){
-    return readJob(stem+L".validated")==validationVersion&&exists(stem+L".ico")&&exists(stem+L".png")&&exists(stem+L".kind");
-}
 static std::wstring executable(const wchar_t *name){auto path=base+L"\\ffmpeg\\bin\\"+name+L".exe";return exists(path)?path:L"";}
 static bool native(const std::wstring &file,const std::wstring &out){
     Pixels p;if(kind(file)==L"image"&&load(file,p))return save(out,p);
@@ -83,6 +79,7 @@ static bool generate(const std::wstring &file){
         DeleteFileW((stem+L".shell.ico").c_str());DeleteFileW((stem+L".kind").c_str());
         write(stem+L".fail",L"",0);
         ReleaseSemaphore(slots,1,nullptr);CloseHandle(slots);ReleaseMutex(lock);CloseHandle(lock);
+        SHChangeNotify(SHCNE_UPDATEITEM,SHCNF_PATHW|SHCNF_FLUSHNOWAIT,file.c_str(),nullptr);
         return false;
     }
     ULONGLONG started=GetTickCount64();auto candidate=stem+L".candidate.png",best=stem+L".best.png";std::wstring method;double bestScore=-1;bool video=kind(file)==L"video";
@@ -121,7 +118,7 @@ static bool generate(const std::wstring &file){
     if(bestScore>=0&&id==key(file)){
         auto icon=stem+L".pending.ico";
         if(icons(best,icon,kind(file)!=L"image")&&MoveFileExW(best.c_str(),(stem+L".png").c_str(),MOVEFILE_REPLACE_EXISTING)&&MoveFileExW(icon.c_str(),(stem+L".ico").c_str(),MOVEFILE_REPLACE_EXISTING)){
-            DeleteFileW((stem+L".fail").c_str());ok=write(stem+L".validated",validationVersion.data(),DWORD(validationVersion.size()*sizeof(wchar_t)));
+            DeleteFileW((stem+L".fail").c_str());ok=write(stem+L".validated",validationVersion,DWORD(wcslen(validationVersion)*sizeof(wchar_t)));
             auto info=method+L" elapsed_ms="+std::to_wstring(GetTickCount64()-started);write(stem+L".info",info.data(),DWORD(info.size()*2));
         }else DeleteFileW(icon.c_str());
     }

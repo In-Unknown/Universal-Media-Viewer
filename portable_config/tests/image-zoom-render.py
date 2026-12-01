@@ -31,7 +31,7 @@ for x, y in [(400, 300), (800, 500), (1200, 700)]:
 im.save(fixture)
 pipe = r'\\.\pipe\mpv-render-regression-' + str(os.getpid())
 process = subprocess.Popen([
-    str(ROOT / 'mpv.exe'), '--config-dir=' + str(ROOT / 'portable_config'),
+    str(ROOT / 'build/runtime/mpv.exe'), '--config-dir=' + str(ROOT / 'portable_config'),
     '--load-scripts=no', '--script=' + str(Path(__file__).with_name('image-zoom-probe.lua')),
     '--vo=gpu-next', '--geometry=1200x900+6000+0', '--focus-on=never',
     '--autocreate-playlist=no', '--input-ipc-server=' + pipe,

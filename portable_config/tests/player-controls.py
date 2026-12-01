@@ -9,7 +9,7 @@ run(['ffmpeg','-v','error','-y','-f','lavfi','-i','sine=frequency=440:duration=3
 run(['ffmpeg','-v','error','-y','-f','lavfi','-i','testsrc2=size=640x360:rate=30:duration=4','-f','lavfi','-i','sine=frequency=600:duration=4','-c:v','libx264','-preset','ultrafast','-c:a','aac',str(OUT/'video.mp4')])
 pipe=r'\\.\pipe\mpv-controls-'+str(os.getpid())
 startup=subprocess.STARTUPINFO();startup.dwFlags|=subprocess.STARTF_USESHOWWINDOW;startup.wShowWindow=0
-proc=subprocess.Popen([str(ROOT/'mpv.exe'),'--config-dir='+str(ROOT/'portable_config'),'--idle=yes','--pause=yes','--autocreate-playlist=no','--focus-on=never',
+proc=subprocess.Popen([str(ROOT/'build/runtime/mpv.exe'),'--config-dir='+str(ROOT/'portable_config'),'--idle=yes','--pause=yes','--autocreate-playlist=no','--focus-on=never',
     '--geometry=1100x800+6000+0','--script-opts=viewer_lifecycle-allow_idle=yes','--input-ipc-server='+pipe,'--log-file='+str(OUT/'player.log')],startupinfo=startup,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
 connection=None;serial=0
 def cmd(*args):

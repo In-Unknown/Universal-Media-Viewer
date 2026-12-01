@@ -1,19 +1,27 @@
-# Native presentation runtime
+# UMV 核心源码构建
 
-## Build and verify
-
-The core remains pinned to mpv `7e4cb538a3f30d25920ad8e87ba6571540fb729f`.
-`source-lock.json` records the source archive hash and MSYS2 dependency versions.
-The original MSVC executable is retained during development; builds use a separate
-MinGW runtime until the verification and deployment commands succeed.
+完整播放器源码直接维护于 `src/core/`，包含 mpv 上游源码和 UMV 修改。
+直接编辑并通过 Git 管理，不再下载核心源码、应用补丁或覆盖自有模块。
+`source-lock.json` 的提交是上游来源；实际构建通过整棵源码树 SHA-256 记录版本。
 
 ```powershell
+# 仅初次安装缺失依赖时使用
 ./native/mpv/prepare-core.ps1 -InstallDependencies
-python native/mpv/integrate-core.py
-./native/mpv/build-core.ps1 -BuildName core-scene-build
+# 独立核心构建、验证和暂存
+./native/mpv/build-core.ps1
 python native/mpv/verify-runtime.py
 python native/mpv/deploy-runtime.py
+# 完整入口：增量编译、必要时验证、生成便携 ZIP 和安装 EXE
+python release/build_release.py --version 0.2.1 --force
+# 同时替换本机便携运行版
+python release/deploy_local.py --version 0.2.1
 ```
+
+编译目录：`build/native/core-scene-build/`；依赖闭包：
+`build/native/core-scene-build-runtime/`；发布输入：`build/runtime/`。
+核心生成物不纳入 Git，也不混入源码 ZIP。第三方依赖缓存仍位于忽略的
+`portable_config/cache/native-build/`。图片后端、Shell 组件的独立构建入口仍在
+`portable_config/windows/`；本次迁移完整播放器核心及根目录运行时，其他组件的历史预编译依赖尚未全面迁出。
 
 MSYS2 defaults to `C:/msys64`; preparation/build accept `-Msys2`. Tests use the
 Windows Python runtime with Pillow, NumPy and windows-capture 2.0.1. The capture
@@ -46,10 +54,11 @@ Do not interpret the manifest's `production_equivalent=false` as binary equivale
 
 ## Ownership boundary
 
-Canonical sources are `bridge/`, `../presentation/`, and
-`patches/scene-core.patch`. `integrate-core.py` applies the complete patch only to
-its known original or already-patched source tree. `refresh-patch.py` exports
-changes to the explicitly listed upstream files. Never leave fixes only in cache.
+Canonical sources are `src/core/`. Scene/store code lives in `src/core/misc/viewer_*`;
+Win32/D3D11 adapters live in `src/core/video/out/viewer_*`.
+`native/presentation/tests/` contains tests, not duplicate implementations.
+`integrate-core.py` is now read-only; `refresh-patch.py` is retired.
+No build reads the old mpv source cache.
 
 - Win32 owns window lifetime, physical viewport, DPI and window mode. Lua requests
   geometry or a mode through core properties/`viewer-window-target`. Native mode

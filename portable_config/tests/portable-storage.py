@@ -42,7 +42,7 @@ def main():
             for ext in group:
                 value=ctypes.create_unicode_buffer(32768);size=ctypes.c_uint(len(value))
                 assert query(0,2,'.'+ext,'open',value,ctypes.byref(size))==0,ext
-                assert value.value.casefold()==str(ROOT/'mpv.exe').casefold(),(ext,value.value)
+                assert value.value.casefold()==str(ROOT/'build/runtime/mpv.exe').casefold(),(ext,value.value)
                 effective.append(ext)
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER,r'Software\Microsoft\Windows\CurrentVersion\Run') as key:
             try:winreg.QueryValueEx(key,'mpv Viewer Associations')

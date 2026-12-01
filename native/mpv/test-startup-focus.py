@@ -7,7 +7,7 @@ sys.path.insert(0,str(ROOT/'portable_config/tests'))
 from window_capture import window
 out=ROOT/'portable_config/cache/native-build/focus-test';out.mkdir(parents=True,exist_ok=True)
 source=out/'synthetic.png';Image.new('RGB',(320,240),(45,65,85)).save(source)
-exe=ROOT/'portable_config/cache/native-build/core-scene-build-runtime/mpv.exe'
+exe=ROOT/'build/native/core-scene-build-runtime/mpv.exe'
 user32=c.windll.user32
 for setting in ('open','never'):
     proc=subprocess.Popen([str(exe),'--config-dir='+str(ROOT/'portable_config'),

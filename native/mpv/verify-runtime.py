@@ -2,7 +2,7 @@
 import hashlib, json, subprocess, sys, time
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
-runtime=ROOT/'portable_config/cache/native-build/core-scene-build-runtime'
+runtime=ROOT/'build/native/core-scene-build-runtime'
 report=runtime/'validation.json';results=[]
 for test in ('test-scene-core','test-scene-color','test-viewer-scenes',
              'test-scene-transitions','test-compositor','test-viewer-ui','test-viewer-ui --scroll-only',

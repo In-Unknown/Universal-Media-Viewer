@@ -12,7 +12,7 @@ out=ROOT/'portable_config/cache/native-build/scene-protocol-test'
 out.mkdir(parents=True,exist_ok=True)
 source=out/'source.png'
 Image.new('RGB',(640,480),(25,30,40)).save(source)
-exe=ROOT/'portable_config/cache/native-build/core-scene-build-runtime/mpv.exe'
+exe=ROOT/'build/native/core-scene-build-runtime/mpv.exe'
 with Player(out,geometry='800x600+6000+0',executable=exe,extra_args=[
  '--no-config','--load-scripts=no','--load-console=no','--osc=no',
  '--vo=gpu-next','--gpu-api=d3d11','--viewer-scenes=yes','--image-display-duration=inf',str(source)]) as p:

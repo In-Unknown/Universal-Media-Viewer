@@ -47,7 +47,7 @@ Image.new("RGB", (320, 200), (35, 65, 95)).save(media)
 parser = argparse.ArgumentParser()
 parser.add_argument("--baseline", action="store_true", help="Report the deployed executable without asserting")
 args = parser.parse_args()
-exe = ROOT / "mpv.exe" if args.baseline else ROOT / "portable_config/cache/native-build/core-scene-build-runtime/mpv.exe"
+exe = ROOT / "build/runtime/mpv.exe" if args.baseline else ROOT / "build/native/core-scene-build-runtime/mpv.exe"
 with Player(out, executable=exe, geometry="800x600+20+20",
             extra_args=["--viewer-scenes=yes", "--gpu-api=d3d11",
                         str(media)]) as player:

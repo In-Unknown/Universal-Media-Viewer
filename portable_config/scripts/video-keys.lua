@@ -69,10 +69,16 @@ mp.observe_property('user-data/viewer/mode','native',function(_,mode)
     cancel()
     enabled=mode=='video'
     if enabled then
+        mp.add_key_binding('SPACE','video-pause',function()
+            if not mp.get_property_native('user-data/mpv/console/open',false)
+                and not mp.get_property_native('user-data/viewer/context-menu-open',false) then
+                mp.commandv('no-osd','cycle','pause')
+            end
+        end)
         mp.add_forced_key_binding('RIGHT','video-right',on_right,{complex=true,repeatable=true})
         mp.add_forced_key_binding('LEFT','video-left',on_left,{complex=true,repeatable=true})
     else
-        mp.remove_key_binding('video-right');mp.remove_key_binding('video-left')
+        mp.remove_key_binding('video-pause');mp.remove_key_binding('video-right');mp.remove_key_binding('video-left')
     end
 end)
 mp.observe_property('focused','bool',function(_,focused) if focused==false then cancel() end end)

@@ -6,6 +6,12 @@ local right={'fullscreen','info','ontop','screenshot','file_loop','speed','downl
 local before={'jump_backward','chapter_prev','playlist_prev'}
 local after={'jump_forward','chapter_next','playlist_next'}
 local extras={'playlist','audio_track','sub_track','jump_backward','jump_forward','file_loop','screenshot','ontop','chapter_prev','chapter_next','download','cache_info'}
+-- Place controls from the right. Wide labels grow leftward, with at least
+-- eight units between adjacent hitboxes, so a stationary wheel stays on them.
+function M.right_slot(cursor,pitch,width)
+    local slot=math.max(pitch,width+8)
+    return cursor-(slot-pitch)/2,cursor-slot
+end
 function M.fit(width,available)
     local chosen={play_pause=available.play_pause}
     local function place(set)
@@ -14,7 +20,11 @@ function M.fit(width,available)
             local x=start
             for _,name in ipairs(order) do if set[name] then positions[name]=x;x=x+step end end
         end
-        edge(left,37,45);edge(right,width-37,-45)
+        edge(left,37,45)
+        local cursor=width-37
+        for _,name in ipairs(right) do
+            if set[name] then positions[name],cursor=M.right_slot(cursor,45,set[name]) end
+        end
         edge(before,width/2-60,-60);edge(after,width/2+60,60)
         return positions
     end

@@ -1,4 +1,4 @@
-#include "../frame_geometry.h"
+#include "viewer_frame_geometry.h"
 #include <assert.h>
 #include <math.h>
 #include <stdio.h>

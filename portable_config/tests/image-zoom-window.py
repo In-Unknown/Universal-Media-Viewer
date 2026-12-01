@@ -60,7 +60,7 @@ startup = subprocess.STARTUPINFO()
 startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
 startup.wShowWindow = 0
 proc = subprocess.Popen([
-    str(ROOT / 'mpv.exe'), '--config-dir=' + str(ROOT / 'portable_config'),
+    str(ROOT / 'build/runtime/mpv.exe'), '--config-dir=' + str(ROOT / 'portable_config'),
     '--idle=yes', '--script-opts=viewer_lifecycle-allow_idle=yes',
     '--geometry=1200x900+6000+0', '--focus-on=never', '--window-minimized=yes',
     '--autocreate-playlist=no', '--input-ipc-server=' + pipe,

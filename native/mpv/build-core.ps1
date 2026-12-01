@@ -1,18 +1,24 @@
 param(
     [string]$Msys2 = 'C:\msys64',
-    [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9_-]*$')][string]$BuildName = 'core-build',
-    [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9_-]*$')][string]$SourceName = 'mpv-source',
+    [ValidatePattern('^[a-zA-Z0-9][a-zA-Z0-9_-]*$')][string]$BuildName = 'core-scene-build',
     [int]$Jobs = 8,
     [switch]$AllowDependencyDrift,
     [switch]$SkipCompile,
     [switch]$SkipTests
 )
 $ErrorActionPreference = 'Stop'
+function Get-BuildSha256([string]$File) {
+    $stream = [IO.File]::OpenRead($File)
+    $hasher = [Security.Cryptography.SHA256]::Create()
+    try { return ([BitConverter]::ToString($hasher.ComputeHash($stream))).Replace('-', '').ToLowerInvariant() }
+    finally { $hasher.Dispose(); $stream.Dispose() }
+}
 $repo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../..'))
-$buildRoot = Join-Path $repo 'portable_config/cache/native-build'
+$buildRoot = Join-Path $repo 'build/native'
+New-Item -ItemType Directory -Path $buildRoot -Force | Out-Null
 $lock = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'source-lock.json') -Raw | ConvertFrom-Json
 & (Join-Path $PSScriptRoot 'prepare-core.ps1') -Msys2 $Msys2 -AllowDependencyDrift:$AllowDependencyDrift
-$source = Join-Path $buildRoot $SourceName
+$source = Join-Path $repo 'src/core'
 $build = Join-Path $buildRoot $BuildName
 $stage = Join-Path $buildRoot ($BuildName+'-runtime')
 $bin = Join-Path $Msys2 'mingw64/bin'
@@ -22,8 +28,8 @@ $savedPath,$savedCC,$savedCXX,$savedPkg = $env:PATH,$env:CC,$env:CXX,$env:PKG_CO
 try {
     $env:PATH = $bin+';'+(Join-Path $Msys2 'usr/bin')+';'+$savedPath
     $env:CC='gcc';$env:CXX='g++'
-    $nativeDeps = Join-Path $buildRoot 'deps'
-    $usePinnedRenderer = $SourceName -eq 'mpv-source'
+    $nativeDeps = Join-Path $repo 'portable_config/cache/native-build/deps'
+    $usePinnedRenderer = $true
     if ($usePinnedRenderer) {
         & (Join-Path $bin 'python.exe') -X utf8 (Join-Path $PSScriptRoot 'prepare-renderer.py') --msys2 $Msys2
         if ($LASTEXITCODE) { throw 'Pinned renderer preparation failed' }
@@ -119,7 +125,7 @@ print(hashlib.sha256(serialized.encode()).hexdigest())
         renderer=if ($usePinnedRenderer) { Get-Content -Raw -LiteralPath (Join-Path $nativeDeps 'renderer-manifest.json') | ConvertFrom-Json } else { $null }
         subtitles=if ($usePinnedRenderer) { Get-Content -Raw -LiteralPath (Join-Path $nativeDeps 'subrandr-manifest.json') | ConvertFrom-Json } else { $null }
         features=$features;system_imports=@($systemImports | Sort-Object)
-        files=@($files | ForEach-Object { $f=Get-Item -LiteralPath (Join-Path $stage $_);[ordered]@{name=$_;bytes=$f.Length;sha256=(Get-FileHash -LiteralPath $f.FullName).Hash.ToLowerInvariant()} })
+        files=@($files | ForEach-Object { $f=Get-Item -LiteralPath (Join-Path $stage $_);[ordered]@{name=$_;bytes=$f.Length;sha256=(Get-BuildSha256 $f.FullName)} })
     }
     $manifest | ConvertTo-Json -Depth 7 | Set-Content -LiteralPath (Join-Path $stage 'runtime-manifest.json') -Encoding utf8
     Write-Output "Isolated runtime: $stage"

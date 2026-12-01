@@ -1,11 +1,35 @@
-local viewer_scene=assert(loadfile(mp.find_config_file('script-modules/viewer-scene.lua')))()
 -- Cascading context menus: independent panels and explicit hover/click state.
 local assdraw=require 'mp.assdraw'
 local viewport=assert(loadfile(mp.find_config_file('script-modules/viewer-viewport.lua')))()
-local overlay=mp.create_osd_overlay('ass-events');overlay.z=5000
+local native=assert(loadfile(mp.find_config_file('script-modules/viewer-native.lua')))()
+local ffi=require 'ffi'
+ffi.cdef[[
+void *menu_window_create(VIEW_HWND owner);
+void menu_window_destroy(void *);
+void menu_window_hide(void *);
+int menu_window_present(void *,int,int,int,int,double,double,const char *);
+int menu_window_input(void *,int *,int *);
+int menu_window_bounds(VIEW_HWND, VIEW_RECT *,VIEW_POINT *,VIEW_POINT *);
+]]
+local dll='script-modules/viewer-menu-raster.dll'
+local backend=ffi.load(assert(mp.find_config_file(dll) or mp.find_config_file('../build/runtime/portable_config/'..dll)))
+local window, input_timer
+local work=ffi.new('VIEW_RECT[1]')
+local client=ffi.new('VIEW_POINT[1]')
+local cursor=ffi.new('VIEW_POINT[1]')
+local mouse_x,mouse_y=ffi.new('int[1]'),ffi.new('int[1]')
+local function prepare()
+    local owner=native.handle()
+    if not owner then return false end
+    if not window then
+        window=backend.menu_window_create(owner)
+        if window==nil then window=nil;return false end
+    end
+    return backend.menu_window_bounds(owner,work,client,cursor)~=0
+end
 local motion=assert(loadfile(mp.find_config_file('script-modules/viewer-motion.lua')))()
 local glass=assert(loadfile(mp.find_config_file('script-modules/viewer-menu-glass.lua')))()
-local style=assert(loadfile(mp.find_config_file('script-modules/viewer-style.lua')))()
+local draw_panel=assert(loadfile(mp.find_config_file('script-modules/viewer-menu-drawing.lua')))()
 local root=assert(loadfile(mp.find_config_file('script-modules/viewer-menu-items.lua')))()
 local open=false
 local panels,bindings={},{}
@@ -30,78 +54,78 @@ local function panel(items,parent)
     end)
     return p
 end
-local function rect(a,x,y,w,h,c,alpha,r,clip)
-    a:new_event();a:pos(0,0);a:an(7);a:append(string.format('{\\bord0\\shad0\\1c&H%s&\\1a&H%02X&}',c,alpha or 0))
-    if clip then a:append(clip) end
-    a:draw_start();a:round_rect_cw(x,y,x+w,y+h,r or 0,r or 0);a:draw_stop()
-end
-local function text(a,x,y,size,value,color,align,clip)
-    size=style.font(size,layout and layout.s or 1)
-    a:new_event();a:pos(x,y);a:an(align or 4)
-    a:append(string.format('{\\fnSegoe UI\\fs%g\\bord0\\shad0\\1c&H%s&}',size,color or 'EEEEEE'))
-    if clip then a:append(string.format('{\\clip(%g,%g,%g,%g)}',clip.x,clip.y,clip.x+clip.w,clip.y+clip.h)) end
-    a:append(mp.command_native({'escape-ass',value}))
-end
 draw=function()
     if not open then return end
-    local d=mp.get_property_native('osd-dimensions');if not viewport.valid(d) then return end
+    local d=mp.get_property_native('osd-dimensions');if not viewport.valid(d) or mp.get_property_native('window-minimized',false) then close();return end
     local s=math.max(1,math.min(4,mp.get_property_number('display-hidpi-scale',1)))
     local a=assdraw.ass_new()
     local layouts={}
+    local left,top=work[0].left-client[0].x,work[0].top-client[0].y
+    local right,bottom=work[0].right-client[0].x,work[0].bottom-client[0].y
     local direction=1
     for depth,p in ipairs(panels) do
         local items,selected,scrolling=p.items,p.selected,p.scroll
         local row,pad,head=34*s,8*s,0
-        local w=math.min(276*s,math.max(1,(d.w-16*s)/math.max(2,#panels)))
-        local count=math.max(1,math.min(#items,math.floor((d.h-32*s-2*pad)/row)))
+        local w=math.min(276*s,math.max(1,(math.min(d.w,right-left)-16*s)/math.max(2,#panels)))
+        local count=math.max(1,math.min(#items,math.floor((math.min(d.h,bottom-top)-32*s-2*pad)/row)))
         scrolling:limit(0,math.max(0,#items-count));local offset=scrolling.value
         local h=count*row+pad*2
         local x,y=origin.x,origin.y
-        if depth==1 and #panels>1 and x+#panels*w>d.w-8*s and x-(#panels-1)*w<8*s then
-            x=math.max(8*s,d.w-#panels*w-8*s)
+        if depth==1 and #panels>1 and x+#panels*w>right-8*s and x-(#panels-1)*w<left+8*s then
+            x=math.max(left+8*s,right-#panels*w-8*s)
         end
         if depth>1 then
             local prev=layouts[depth-1]
             x=prev.x+direction*w
             y=prev.y+(p.parent-1-prev.offset)*row
         end
-        x=math.max(8*s,math.min(x,d.w-w-8*s));y=math.max(8*s,math.min(y,d.h-h-8*s))
-        if depth==1 and x+#panels*w>d.w-8*s then direction=-1 end
+        x=math.max(left+8*s,math.min(x,right-w-8*s));y=math.max(top+8*s,math.min(y,bottom-h-8*s))
+        if depth==1 and x+#panels*w>right-8*s then direction=-1 end
         layout={x=x,y=y,w=w,h=h,row=row,pad=pad,head=0,count=count,s=s,offset=offset,items={},mode=p.mode}
         p.layout=layout;layouts[depth]=layout
-    -- Soft outer shadow, translucent charcoal glass and a fine lit rim.
-    style.shadow(a,x,y,w,h,9*s,s,.28)
-    rect(a,x,y,w,h,'858585',158,9*s)
-    rect(a,x+s,y+s,w-2*s,h-2*s,'242424',depth==1 and 55 or 0,8*s)
-    local clip=string.format('{\\clip(%g,%g,%g,%g)}',x,y+pad+head,x+w,y+pad+head+count*row)
-    for i=math.floor(offset)+1,math.min(#items,math.ceil(offset+count)) do
-        local item=items[i];local ry=y+pad+head+(i-1-offset)*row
-        if i==selected and not item.disabled then rect(a,x+5*s,ry,w-10*s,row,'C0C0C0',204,5*s,clip) end
-        local c=item.disabled and '888888' or 'EEEEEE'
-        if item.checked then text(a,x+16*s,ry+row/2,16*s,'✓','97CE48',4,{x=x,y=math.max(ry,y+pad+head),w=w,h=math.min(ry+row,y+pad+head+count*row)-math.max(ry,y+pad+head)}) end
-        local hint=item.children and '›' or item.hint
-        local reserve=hint and (item.children and 22*s or 56*s) or 8*s
-        text(a,x+36*s,ry+row/2,18*s,item.text,c,4,{x=x+36*s,y=math.max(ry,y+pad+head),w=w-48*s-reserve,h=math.min(ry+row,y+pad+head+count*row)-math.max(ry,y+pad+head)})
-        if hint then text(a,x+w-16*s,ry+row/2,item.children and 23*s or 14*s,hint,'BBBBBB',6,{x=x,y=math.max(ry,y+pad+head),w=w,h=math.min(ry+row,y+pad+head+count*row)-math.max(ry,y+pad+head)}) end
-        layout.items[#layout.items+1]={text=item.text,index=i,y=ry,disabled=item.disabled or false}
     end
-    if offset>0 then text(a,x+w/2,y+4*s,12*s,'⌃','CCCCCC') end
-    if offset+count<#items then text(a,x+w/2,y+h-3*s,12*s,'⌄','CCCCCC') end
-    style.scroll(a,{x=x+5*s,y=y+pad+head,w=w-10*s,h=count*row},offset*row,math.max(0,#items-count)*row,s)
+    local x0,y0,x1,y1=right,bottom,left,top
+    for _,l in ipairs(layouts) do
+        x0=math.min(x0,l.x); y0=math.min(y0,l.y)
+        x1=math.max(x1,l.x+l.w); y1=math.max(y1,l.y+l.h)
     end
+    local margin=math.ceil(24*s)
+    x0=math.floor(x0)-margin; y0=math.floor(y0)-margin
+    local width,height=math.ceil(x1)-x0+margin,math.ceil(y1)-y0+margin
     glass.show(layouts,d)
+    for depth,l in ipairs(layouts) do
+        l.items={}
+        l.x=l.x-x0; l.y=l.y-y0
+        draw_panel(a,l,panels[depth],depth)
+        l.x=l.x+x0; l.y=l.y+y0
+        for _,item in ipairs(l.items) do item.y=item.y+y0 end
+    end
+    local transfer=mp.get_property('video-target-params/gamma','')
+    local gamma=tonumber(transfer:match('^gamma([%d.]+)$')) or 0
+    local black=0
+    if transfer=='bt.1886' then
+        gamma=2.4
+        local low=mp.get_property_number('video-target-params/min-luma',0)
+        local high=mp.get_property_number('video-target-params/max-luma',0)
+        if low>0 and high>low then black=low/high end
+    end
+    if backend.menu_window_present(window,x0+client[0].x,y0+client[0].y,width,height,gamma,black,a.text)==0 then
+        mp.msg.error('菜单窗口绘制失败');close();return
+    end
     local result={}
     for k,v in pairs(layouts[1]) do result[k]=v end
     result.panels=layouts
     mp.set_property_native('user-data/viewer/context-menu-layout',result)
-    overlay.res_x=d.w;overlay.res_y=d.h;overlay.data=a.text;viewport.publish(overlay)
 end
 local function bind(key,name,fn,options)
     name='viewer-menu-'..name;bindings[#bindings+1]=name;mp.add_forced_key_binding(key,name,fn,options)
 end
 close=function()
     kill(binding_timer);binding_timer=nil
-    trim(0);open=false;overlay:remove();glass.hide()
+    kill(input_timer);input_timer=nil
+    trim(0);open=false
+    glass.hide()
+    if window then backend.menu_window_hide(window) end
     for _,name in ipairs(bindings) do mp.remove_key_binding(name) end;bindings={}
     mp.set_property_native('user-data/viewer/context-menu-open',false)
     mp.set_property_native('user-data/viewer/context-menu-layout',{})
@@ -161,9 +185,10 @@ end
 local function show()
     if mp.get_property_native('user-data/mpv/console/open',false) then return end
     if open then close() end
-    local pos=mp.get_property_native('mouse-pos') or {x=100,y=100}
+    if not prepare() then return end
+    local pos=mp.get_property_native('mouse-pos') or {x=cursor[0].x-client[0].x,y=cursor[0].y-client[0].y}
     origin={x=pos.x,y=pos.y};panels={panel(root())};active=1;open=true
-    mp.set_property_native('user-data/viewer/context-menu-open',true)
+
     mp.commandv('script-message-to','video_keys','cancel-hold')
     binding_timer=mp.add_timeout(.02,function()
         binding_timer=nil;if not open then return end
@@ -183,12 +208,28 @@ local function show()
         bind('WHEEL_DOWN','wheel-down',function() move(1) end,{repeatable=true})
     end)
     draw()
+    if not open then return end
+    mp.set_property_native('user-data/viewer/context-menu-open',true)
+    input_timer=mp.add_periodic_timer(.01,function()
+        for _=1,32 do
+            if not open then break end
+            local e=backend.menu_window_input(window,mouse_x,mouse_y)
+            if e==0 then break end
+            local at={x=mouse_x[0]-client[0].x,y=mouse_y[0]-client[0].y}
+            if e==1 then hover(at)
+            elseif e==2 then
+                local depth,index=hit(at)
+                if depth and index>0 then activate(depth,index,true) else close() end
+            elseif e==3 then close()
+            else move(e==4 and -1 or 1) end
+        end
+    end)
 end
 mp.add_key_binding('MBTN_RIGHT','context-menu',show)
 mp.add_key_binding('MENU','context-menu-key',show)
 mp.register_script_message('toggle',show);mp.register_script_message('close',close)
 mp.observe_property('mouse-pos','native',function(_,p) hover(p) end)
-for _,prop in ipairs({'osd-dimensions','display-hidpi-scale','window-minimized'}) do mp.observe_property(prop,'native',draw) end
+for _,prop in ipairs({'osd-dimensions','display-hidpi-scale','window-minimized','video-out-params/rotate','keepaspect','video-margin-ratio-top','video-margin-ratio-bottom','video-margin-ratio-left','video-margin-ratio-right'}) do mp.observe_property(prop,'native',draw) end
 local had_focus=mp.get_property_native('focused',false)
 mp.observe_property('focused','bool',function(_,focused)
     if open and had_focus and focused==false then close() end
@@ -196,4 +237,7 @@ mp.observe_property('focused','bool',function(_,focused)
 end)
 mp.register_event('end-file',function() if open then close() end end)
 
-viewer_scene.on_target(function() draw() end)
+mp.register_event('shutdown',function()
+    if open then close() end
+    if window then backend.menu_window_destroy(window);window=nil end
+end)

@@ -6,7 +6,7 @@ from player_session import Player, ROOT
 out=ROOT/'portable_config/cache/runtime/menu-cascade'
 out.mkdir(parents=True,exist_ok=True)
 Image.new('RGB',(1600,1000),(60,90,120)).save(out/'sample.png')
-with Player(out/'player',isolate_input=True,extra_args=[str(out/'sample.png')]) as p:
+with Player(out/'player',geometry='1100x800+20+20',isolate_input=True,extra_args=[str(out/'sample.png')]) as p:
  p.wait(lambda:p.prop('user-data/viewer/mode')=='image')
  def state():return p.prop('user-data/viewer/context-menu-layout') or {}
  def panels():return state().get('panels',[])
@@ -20,8 +20,10 @@ with Player(out/'player',isolate_input=True,extra_args=[str(out/'sample.png')]) 
  x,y=show();mouse(x,y);time.sleep(.7)
  assert len(panels())==1, 'Hover must not expand a submenu'
  click();assert len(panels())==2
+ p.wait(lambda:float((p.prop('glsl-shader-opts') or {}).get('viewer-menu-glass/panel_count',0))==2)
  assert panels()[1]['x']>=panels()[0]['x']+panels()[0]['w'], 'Submenu overlaps parent'
  click();assert len(panels())==1
+ p.wait(lambda:float((p.prop('glsl-shader-opts') or {}).get('viewer-menu-glass/panel_count',0))==1)
  time.sleep(.45);mouse(x+2,y);time.sleep(.4);assert len(panels())==1
  print('PASS hover never opens; click opens and closes',flush=True)
  p.cmd('script-message-to','viewer_menu','close')

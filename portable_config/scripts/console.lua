@@ -770,6 +770,13 @@ local function get_matches_to_print(terminal)
     return items
 end
 
+local update_thumb_input=command_layout.thumb_input(function(offset)
+    if log_offset~=offset then
+        log_offset=offset;follow_log_tail=offset==0
+        render()
+    end
+end)
+
 local function update_overlay(data, res_x, res_y, z)
     if overlay.data == data and
        overlay.res_x == res_x and
@@ -788,6 +795,7 @@ end
 local function print_to_terminal()
     -- Clear the log after closing the console.
     if not open then
+        update_thumb_input(nil)
         command_scroll_area=nil
         if osd_msg_active then
             mp.osd_message("")
@@ -869,6 +877,7 @@ render = function()
 
     -- Clear the OSD after closing the console
     if not open then
+        update_thumb_input(nil)
         update_overlay("", 0, 0, 0)
         mp.set_property_native("user-data/viewer/console-layout",{})
         return
@@ -881,6 +890,7 @@ render = function()
     local max_lines = calculate_max_lines()
     local view_top,view_bottom,view_mode=command_viewport()
     local command_console=input_caller=='commands' and not selectable_items
+    if not command_console then update_thumb_input(nil) end
 
     local x, y, alignment, clipping_coordinates
     if selectable_items and not searching_history then
@@ -1155,10 +1165,10 @@ render = function()
     if command_console then
         local bottom=math.max(view_top,(completion_top or (y-1.25*line_height))-.25*line_height)
         local count=math.max(0,math.floor((bottom-view_top)/line_height))
-        local width=math.max(1,osd_w-x-get_margin_x())
+        local width=command_layout.content_width(osd_w,x)
         local key=command_metrics.key..':'..width
         if follow_log_tail then log_offset=0 end
-        local rows,offset,above,below=command_layout.rows(log_buffer,log_offset,count,key,width,measure_item)
+        local rows,offset,above,below,total=command_layout.rows(log_buffer,log_offset,count,key,width,measure_item)
         log_offset=offset
         command_layout.draw(ass,rows,x,x+width,view_top,bottom,line_height,style,ass_escape,above,below)
         if completion_ass~='' and completion_top then
@@ -1166,6 +1176,12 @@ render = function()
             ass:append((completion_ass:gsub('\\clip%([^)]*%)',function()
                 return string.format('\\clip(%g,%g,%g,%g)',x,completion_top,x+width,completion_bottom)
             end)))
+        end
+        local thumb=command_layout.thumb(ass,osd_w,view_top+command_layout.thumb_gap,
+            view_bottom-command_layout.thumb_gap,total,count,offset)
+        update_thumb_input(thumb,scale)
+        if thumb then
+            console_layout.thumb={x=thumb.x*scale,y=thumb.y*scale,w=thumb.w*scale,h=thumb.h*scale}
         end
         console_layout.log_top=view_top*scale;console_layout.log_bottom=bottom*scale
         console_layout.input_top=(y-line_height)*scale
@@ -2297,7 +2313,7 @@ mp.register_script_message("log", function (message)
     elseif log_offset > 0 then
         if input_caller=='commands' and command_metrics.key then
             local w=get_scaled_osd_dimensions()
-            local width=math.max(1,w-2*get_margin_x())
+            local width=command_layout.content_width(w,get_margin_x())
             log_offset=log_offset+#command_layout.wrap(log_buffer[#log_buffer],command_metrics.key..':'..width,width,measure_item)
         else log_offset = log_offset + 1 end
     end

@@ -5,7 +5,7 @@ ROOT=Path(__file__).resolve().parents[2]
 sys.path.insert(0,str(ROOT/'portable_config/tests'))
 from player_session import Player
 out=ROOT/'portable_config/cache/native-build/source-zoom-metrics'
-source=Path(sys.argv[1]);exe=Path(os.environ.get('MPV_ZOOM_EXE',str(ROOT/'portable_config/cache/native-build/core-scene-build-runtime/mpv.exe')))
+source=Path(sys.argv[1]);exe=Path(os.environ.get('MPV_ZOOM_EXE',str(ROOT/'build/native/core-scene-build-runtime/mpv.exe')))
 with Player(out,executable=exe,isolate_input=True,geometry='1600x1100+20+20',extra_args=['--viewer-scenes=yes',str(source)]) as p:
     p.wait(lambda:p.prop('user-data/viewer/mode')=='image')
     p.wait(lambda:p.cmd('viewer-scene-status')['window-shown']);time.sleep(.25)

@@ -7,7 +7,7 @@ import player_session
 Base=player_session.Player
 class NativePlayer(Base):
     def __init__(self,*args,**kwargs):
-        kwargs['executable']=ROOT/'portable_config/cache/native-build/core-scene-build-runtime/mpv.exe'
+        kwargs['executable']=ROOT/'build/native/core-scene-build-runtime/mpv.exe'
         kwargs['extra_args']=['--viewer-scenes=yes','--gpu-api=d3d11',*kwargs.get('extra_args',[])]
         super().__init__(*args,**kwargs)
 player_session.Player=NativePlayer

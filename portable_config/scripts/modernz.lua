@@ -302,8 +302,8 @@ local user_opts = {
     -- speed button mouse actions
     speed_mbtn_left_command = "osd-msg add speed 1",
     speed_mbtn_right_command = "osd-msg set speed 1",
-    speed_wheel_down_command = "osd-msg add speed -0.25",
-    speed_wheel_up_command = "osd-msg add speed 0.25",
+    speed_wheel_down_command = "script-message-to modernz step-speed -1",
+    speed_wheel_up_command = "script-message-to modernz step-speed 1",
 }
 
 local osc_param = {                  -- calculated by osc_init()
@@ -526,6 +526,7 @@ local function osc_color_convert(color)
 end
 
 local osc_styles
+local rate_label=assert(loadfile(mp.find_config_file('script-modules/viewer-rate-label.lua')))()
 local playback_icons=assert(loadfile(mp.find_config_file('script-modules/viewer-playback-icons.lua')))()
 local decode_health=assert(loadfile(mp.find_config_file('script-modules/viewer-health-colors.lua')))()
 local cache_ranges=assert(loadfile(mp.find_config_file('script-modules/viewer-cache-ranges.lua')))()
@@ -809,6 +810,15 @@ local function estimate_text_width(text, style)
     return width
 end
 
+local function speed_button_label()
+    return rate_label(state.speed or 1, '', '×', state.viewer_speed_budget,
+                      estimate_text_width, osc_styles.speed, true)
+end
+
+local function speed_button_width()
+    return math.max(24, math.ceil(estimate_text_width(speed_button_label(), osc_styles.speed)) + 12)
+end
+
 -- width of the time codes element
 local function get_time_codes_width()
     local dur = state.duration or 0
@@ -843,6 +853,32 @@ local function get_hitbox_coords(x, y, an, w, h)
     }
 
     return alignments[an]()
+end
+
+-- Use the nominal slot to choose visible neighbors first. The text cannot buy
+-- itself more room by moving a neighbor or by changing its own hitbox.
+local function fit_speed_label(elements)
+    local speed = elements.speed
+    if not speed or not speed.visible or not speed.layout or state.is_image then return end
+    local g = speed.layout.geometry
+    local left, right = 0, osc_param.playresx
+    for _, element in pairs(elements) do
+        if element ~= speed and element.visible and element.type == 'button' and element.layout then
+            local other = element.layout.geometry
+            local x1,y1,x2,y2 = get_hitbox_coords(other.x,other.y,other.an,other.w,other.h)
+            if y1 <= g.y and g.y < y2 then
+                if x2 <= g.x then left = math.max(left,x2) end
+                if x1 >= g.x then right = math.min(right,x1) end
+            end
+        end
+    end
+    -- Allow the entire slot, excluding the hit padding and inter-button gaps.
+    state.viewer_speed_budget = math.max(0, right-left-20)
+    state.viewer_speed_width = speed_button_width()
+    local half = state.viewer_speed_width/2
+    -- Preserve the right edge while the label grows left; keep clear of both neighbors.
+    g.x = math.max(left+4+half, math.min(right-4-half, g.x+g.w/2-half))
+    g.w = state.viewer_speed_width
 end
 
 local function get_element_hitbox(element)
@@ -934,13 +970,16 @@ local function ass_append_alpha(ass, alpha, modifier, inverse, anim_override)
     ass:append(string.format("{\\1a&H%X&\\2a&H%X&\\3a&H%X&\\4a&H%X&}", ar[1], ar[2], ar[3], ar[4]))
 end
 
+local function tooltip_box_width(text_width)
+    return math.max(text_width, user_opts.tooltip_font_size + 6) + 10
+end
+
 -- draw tooltip background box and label
 local function draw_tooltip(ass, tx, ty, width, style, label, alpha)
     local fs = user_opts.tooltip_font_size
-    local ph, pv = 5, 3
+    local pv = 3
     local box_h = fs + 2 * pv
-    local min_w = box_h + 2 * ph
-    local box_w = math.max(width + 2 * ph, min_w)
+    local box_w = tooltip_box_width(width)
     -- draw tooltip box
     ass:new_event()
     ass:append("{\\rDefault\\alpha&H4D&}")
@@ -958,6 +997,42 @@ local function draw_tooltip(ass, tx, ty, width, style, label, alpha)
     ass:append(style)
     if alpha then ass_append_alpha(ass, alpha, 0) end
     ass:append(label)
+end
+
+-- The speed control owns a single card. Only the source rates receive inset fills.
+local function draw_rate_tooltip(ass, anchor, bottom, title, title_width, style, rates, margin)
+    local fs = user_opts.tooltip_font_size
+    local pad, gap = 8, 6
+    local widths, row = {}, 0
+    for i, rate in ipairs(rates) do
+        widths[i] = tooltip_box_width(estimate_text_width(rate, style))
+        row = row + widths[i] + (i > 1 and gap or 0)
+    end
+    local width = math.max(title_width, row) + 2 * pad
+    local badge_h = fs + 6
+    local title_h = fs + 6
+    local height = 2 * pad + title_h + (row > 0 and gap + badge_h or 0)
+    local inset = math.min(osc_param.playresx / 2, margin + width / 2)
+    local cx = math.max(inset, math.min(osc_param.playresx - inset, anchor))
+    local top = bottom - height
+    local function box(x, y, w, h, color)
+        ass:new_event()
+        ass:append('{\\rDefault\\bord0\\shad0\\alpha&H00&\\1c&H' .. color .. '&}')
+        ass:an(7); ass:pos(x,y); ass:draw_start()
+        ass:round_rect_cw(0,0,w,h,5); ass:draw_stop()
+    end
+    local function label(x, y, value)
+        ass:new_event(); ass:append('{\\rDefault}'); ass:an(5); ass:pos(x,y)
+        ass:append(style); ass:append(value)
+    end
+    box(cx-width/2, top, width, height, '2C2C2C')
+    label(cx, top+pad+title_h/2, bidi.fsi .. title .. bidi.pdi)
+    local left, y = cx-row/2, bottom-pad-badge_h
+    for i, rate in ipairs(rates) do
+        box(left, y, widths[i], badge_h, '404040')
+        label(left+widths[i]/2, y+badge_h/2, rate)
+        left = left + widths[i] + gap
+    end
 end
 
 local function ass_draw_cir_cw(ass, x, y, r)
@@ -1884,12 +1959,14 @@ local function render_elements(master_ass, osc_vis, wc_vis)
                     local osd_w = mp.get_property_number("osd-width")
                     local r_w = get_virt_scale_factor()
                     local tooltip_width = estimate_text_width(tooltiplabel, element.tooltip_style)
-                    if osd_w and r_w > 0 then
-                        local margin = 10 * r_w
-                        tx = math.min(osc_param.playresx - margin - tooltip_width / 2, math.max(margin + tooltip_width / 2, tx))
-                    end
-
-                    if tooltiplabel then
+                    if tooltiplabel and element.rate_tooltip then
+                        draw_rate_tooltip(elem_ass, tx, ty, tooltiplabel, tooltip_width,
+                                          element.tooltip_style, element.rate_tooltip(), 5 * r_w)
+                    elseif tooltiplabel then
+                        if osd_w and r_w > 0 then
+                            local inset = math.min(osc_param.playresx / 2, 5 * r_w + tooltip_box_width(tooltip_width) / 2)
+                            tx = math.max(inset, math.min(osc_param.playresx - inset, tx))
+                        end
                         draw_tooltip(elem_ass, tx, ty, tooltip_width, element.tooltip_style, bidi.fsi .. tooltiplabel .. bidi.pdi)
                     end
                 end
@@ -2457,10 +2534,11 @@ layouts["default"] = function ()
         local vis = (vis_extra == nil or vis_extra)
         elements[name].visible = vis
         if vis then
+            local center
+            center, end_x = viewer_control_layout.right_slot(end_x, 45, w or 24)
             lo = add_layout(name)
-            lo.geometry = {x = end_x, y = refY - (user_opts.osc_height / 2), an = 5, w = (w or 24), h = 24}
+            lo.geometry = {x = center, y = refY - (user_opts.osc_height / 2), an = 5, w = (w or 24), h = 24}
             lo.style = style or osc_styles.control_3
-            end_x = end_x - 45
         end
     end
 
@@ -2677,10 +2755,11 @@ layouts["compact"] = function ()
         local vis = (osc_param.playresx >= min_w) and (vis_extra == nil or vis_extra)
         elements[name].visible = vis
         if vis then
+            local center
+            center, end_x = viewer_control_layout.right_slot(end_x, 45, w or 24)
             lo = add_layout(name)
-            lo.geometry = {x = end_x, y = refY - (user_opts.osc_height / 2), an = 5, w = (w or 24), h = 24}
+            lo.geometry = {x = center, y = refY - (user_opts.osc_height / 2), an = 5, w = (w or 24), h = 24}
             lo.style = style or osc_styles.control_2
-            end_x = end_x - 45
         end
     end
 
@@ -2852,10 +2931,11 @@ layouts["mini"] = function ()
         local vis = (osc_param.playresx >= min_w) and (vis_extra == nil or vis_extra)
         elements[name].visible = vis
         if vis then
+            local center
+            center, end_x = viewer_control_layout.right_slot(end_x, 35, w or 24)
             lo = add_layout(name)
-            lo.geometry = {x = end_x, y = refY - first_row_y, an = 5, w = (w or 24), h = 20}
+            lo.geometry = {x = center, y = refY - first_row_y, an = 5, w = (w or 24), h = 20}
             lo.style = style or osc_styles.control_mini
-            end_x = end_x - 35
         end
     end
 
@@ -3163,6 +3243,7 @@ local function osc_init()
 
     -- reset margins and text width
     text_width_cache = {}
+    state.viewer_speed_budget, state.viewer_speed_width = nil, nil
     osc_param.video_margins = {l = 0, r = 0, t = 0, b = 0}
 
     elements = {}
@@ -3497,8 +3578,16 @@ local function osc_init()
 
     --speed
     ne = new_element("speed", "button")
-    ne.content = function() return string.format(state.speed % 1 == 0 and "%.1f×" or "%g×", state.speed) end
-    ne.tooltipF = function() return string.format('%.1f 倍速播放',state.speed) end
+    ne.content = speed_button_label
+    ne.tooltipF = function() return speed_button_label():gsub('×$', ' 倍速播放') end
+    ne.rate_tooltip = function()
+        local rates = {}
+        local fps = mp.get_property_number('viewer-video-source-fps')
+        local samples = mp.get_property_number('viewer-audio-source-rate')
+        if fps then rates[#rates+1] = string.format('%.6g fps', fps * state.speed) end
+        if samples then rates[#rates+1] = string.format('%.6g Sa/s', samples * state.speed) end
+        return rates
+    end
     bind_buttons("speed")
 
     --download
@@ -3730,6 +3819,8 @@ local function osc_init()
     if window_controls_enabled() then
         window_controls()
     end
+
+    fit_speed_label(elements)
 
     -- cache seekbar elements
     state.persistent_seekbar_element = elements["persistent_seekbar"]
@@ -4160,6 +4251,11 @@ local function render()
             local b = element.hitbox
             local sx, sy = current_screen_sizeX / osc_param.playresx, current_screen_sizeY / osc_param.playresy
             local bounds = {x1=b.x1*sx, y1=b.y1*sy, x2=b.x2*sx, y2=b.y2*sy}
+            if element.name == 'speed' and state.viewer_speed_budget then
+                bounds.label = speed_button_label()
+                bounds.value = state.speed
+                bounds.text_budget = state.viewer_speed_budget * sx
+            end
             controls[element.name] = bounds
             if element.name == "vol_ctrl" then anchor=bounds end
         end
@@ -4358,7 +4454,13 @@ observe_cached("volume", request_tick)
 observe_cached("mute", request_tick)
 observe_cached("eof-reached", request_tick)
 observe_cached("ontop", request_init)
-observe_cached("speed", request_tick)
+observe_cached("speed", function()
+    if state.viewer_speed_width and speed_button_width() ~= state.viewer_speed_width then
+        request_init()
+    else
+        request_tick()
+    end
+end)
 observe_cached("chapter", request_tick)
 -- ensure compatibility with auto loop scripts
 mp.observe_property("loop-file", "bool", function(_, val)
@@ -4539,6 +4641,8 @@ mp.observe_property("pause", "bool", function(_, enabled)
 end)
 
 mp.register_script_message("osc-visibility", visibility_mode)
+local step_speed=assert(loadfile(mp.find_config_file('script-modules/viewer-speed-step.lua')))()
+mp.register_script_message('step-speed', function(direction) step_speed(tonumber(direction)) end)
 mp.register_script_message("osc-show", show_osc)
 mp.register_script_message("osc-hide", function()
     if user_opts.visibility == "auto" then

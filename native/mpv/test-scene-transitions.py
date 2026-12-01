@@ -16,7 +16,7 @@ from player_session import Player
 from window_capture import window, u
 from windows_capture import WindowsCapture
 out=ROOT/'portable_config/cache/native-build/scene-transition-test';out.mkdir(parents=True,exist_ok=True)
-exe=ROOT/'portable_config/cache/native-build/core-scene-build-runtime/mpv.exe'
+exe=ROOT/'build/native/core-scene-build-runtime/mpv.exe'
 for name,size,color,rect in [('wide.png',(960,640),(30,75,120),(320,160,640,480)),
                            ('long.tif',(790,18901),(30,120,75),(195,10,595,410))]:
     a=Image.new('RGB',size,color);ImageDraw.Draw(a).ellipse(rect,fill=(235,40,40))

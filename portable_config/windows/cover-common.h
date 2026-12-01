@@ -14,6 +14,7 @@
 #include <cmath>
 #include "viewer-paths.h"
 namespace cover {
+inline constexpr wchar_t validationVersion[]=L"content-routing-v3";
 inline std::wstring directory(HMODULE module=nullptr){wchar_t p[32768];GetModuleFileNameW(module,p,32768);PathRemoveFileSpecW(p);return p;}
 inline std::wstring cache(){return (viewer_paths::cacheRoot()/L"covers-v2").wstring();}
 inline bool exists(const std::wstring &p){return GetFileAttributesW(p.c_str())!=INVALID_FILE_ATTRIBUTES;}
@@ -23,11 +24,16 @@ inline std::wstring key(const std::wstring &file){
     if(viewer_paths::internal(file))return L"";
     wchar_t full[32768];DWORD n=GetFullPathNameW(file.c_str(),32768,full,nullptr);if(!n||n>=32768)return L"";
     WIN32_FILE_ATTRIBUTE_DATA a;if(!GetFileAttributesExW(full,GetFileExInfoStandard,&a)||(a.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY))return L"";
-    CharLowerBuffW(full,n);std::wstring text=L"internal-content-v4|";text+=full;text+=L"|"+std::to_wstring(a.nFileSizeHigh)+L"|"+std::to_wstring(a.nFileSizeLow)+L"|"+std::to_wstring(a.ftLastWriteTime.dwHighDateTime)+L"|"+std::to_wstring(a.ftLastWriteTime.dwLowDateTime);
+    BYTE head[4096];DWORD headSize=0;
+    HANDLE source=CreateFileW(full,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_SEQUENTIAL_SCAN,nullptr);
+    if(source==INVALID_HANDLE_VALUE)return L"";
+    bool read=ReadFile(source,head,sizeof(head),&headSize,nullptr)!=0;CloseHandle(source);
+    if(!read)return L"";
+    CharLowerBuffW(full,n);std::wstring text=L"internal-content-v5|";text+=full;text+=L"|"+std::to_wstring(a.nFileSizeHigh)+L"|"+std::to_wstring(a.nFileSizeLow)+L"|"+std::to_wstring(a.ftLastWriteTime.dwHighDateTime)+L"|"+std::to_wstring(a.ftLastWriteTime.dwLowDateTime);
     BCRYPT_ALG_HANDLE algorithm=nullptr;BYTE digest[32];
     if(BCryptOpenAlgorithmProvider(&algorithm,BCRYPT_SHA256_ALGORITHM,nullptr,0)<0)return L"";
     BCRYPT_HASH_HANDLE hash=nullptr;NTSTATUS s=BCryptCreateHash(algorithm,&hash,nullptr,0,nullptr,0,0);
-    if(s>=0)s=BCryptHashData(hash,(PUCHAR)text.data(),ULONG(text.size()*2),0);if(s>=0)s=BCryptFinishHash(hash,digest,32,0);if(hash)BCryptDestroyHash(hash);BCryptCloseAlgorithmProvider(algorithm,0);if(s<0)return L"";
+    if(s>=0)s=BCryptHashData(hash,(PUCHAR)text.data(),ULONG(text.size()*2),0);if(s>=0)s=BCryptHashData(hash,head,headSize,0);if(s>=0)s=BCryptFinishHash(hash,digest,32,0);if(hash)BCryptDestroyHash(hash);BCryptCloseAlgorithmProvider(algorithm,0);if(s<0)return L"";
     std::wstring out;const wchar_t *hex=L"0123456789abcdef";for(auto b:digest){out+=hex[b>>4];out+=hex[b&15];}return out;
 }
 inline std::wstring extensionKind(const std::wstring &file){wchar_t value[16]=L"video";DWORD size=sizeof(value);std::wstring p=L"Software\\Classes\\";p+=PathFindExtensionW(file.c_str());RegGetValueW(HKEY_CURRENT_USER,p.c_str(),L"mpv-viewer-kind",RRF_RT_REG_SZ,nullptr,value,&size);return !wcscmp(value,L"image")?L"image":!wcscmp(value,L"audio")?L"audio":L"video";}
@@ -66,6 +72,7 @@ inline bool publishIcon(const std::wstring &source,const std::wstring &target,bo
     if(!ok)DeleteFileW(temp.c_str());return ok;
 }
 inline std::wstring readJob(const std::wstring &p){HANDLE f=CreateFileW(p.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,0,nullptr);if(f==INVALID_HANDLE_VALUE)return L"";DWORD size=GetFileSize(f,nullptr),got=0;std::wstring text;if(size>0&&size<65536&&size%2==0){text.resize(size/2);if(!ReadFile(f,text.data(),size,&got,nullptr)||got!=size)text.clear();}CloseHandle(f);return text;}
+inline bool validated(const std::wstring &stem){return readJob(stem+L".validated")==validationVersion&&exists(stem+L".ico")&&exists(stem+L".png")&&exists(stem+L".kind");}
 inline void kick(const std::wstring &base){
     auto marker=cache()+L"\\worker.launch";
     HANDLE active=OpenMutexW(SYNCHRONIZE,FALSE,L"Local\\mpv-viewer-cover-worker-v2");if(active){CloseHandle(active);return;}
@@ -77,7 +84,7 @@ inline void kick(const std::wstring &base){
 }
 inline void enqueue(const std::wstring &base,const std::wstring &file,const std::wstring &id){
     if(id.empty()||viewer_paths::internal(file)||viewer_paths::ensure(cache()).empty())return;auto stem=cache()+L"\\"+id;
-    if((exists(stem+L".ico")&&exists(stem+L".validated"))||(exists(stem+L".fail")&&age(stem+L".fail")<300))return;
+    if(validated(stem)||(exists(stem+L".fail")&&age(stem+L".fail")<300))return;
     auto tmp=stem+L"."+std::to_wstring(GetCurrentProcessId())+L".pending";
     if(write(tmp,file.data(),DWORD(file.size()*2)))MoveFileExW(tmp.c_str(),(stem+L".job").c_str(),MOVEFILE_REPLACE_EXISTING);
     kick(base);

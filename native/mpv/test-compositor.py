@@ -35,7 +35,7 @@ from windows_capture import WindowsCapture
 
 out=ROOT/'portable_config/cache/native-build/compositor-test'
 media=ROOT/'portable_config/cache/native-build/viewer-scene-test/media'
-exe=ROOT/'portable_config/cache/native-build/core-scene-build-runtime/mpv.exe'
+exe=ROOT/'build/native/core-scene-build-runtime/mpv.exe'
 report=[]
 for mode,ext in [('image','png'),('video','mp4'),('audio','flac')]:
     if len(sys.argv)>1 and sys.argv[1]!=mode:continue

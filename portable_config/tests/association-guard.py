@@ -17,7 +17,7 @@ def executable(ext):
     return value.value if QUERY(0,2,'.'+ext,'open',value,ctypes.byref(size))==0 else ''
 
 def resolves_to_player(ext):
-    return os.path.normcase(executable(ext))==os.path.normcase(str(ROOT/'mpv.exe'))
+    return os.path.normcase(executable(ext))==os.path.normcase(str(ROOT/'build/runtime/mpv.exe'))
 
 def read(path,name=''):
     try:

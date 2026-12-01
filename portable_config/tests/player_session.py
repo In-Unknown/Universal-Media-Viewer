@@ -16,7 +16,7 @@ class Player:
         self.startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         self.startup.wShowWindow = 0
         self.proc = subprocess.Popen([
-            str(executable or ROOT / 'mpv.exe'), '--config-dir=' + str(ROOT / 'portable_config'),
+            str(executable or ROOT / 'build/runtime/umv.exe'), '--config-dir=' + str(ROOT / 'portable_config'),
             '--idle=yes', '--pause=yes', '--autocreate-playlist=no', '--focus-on=never',
             '--geometry=' + geometry, '--script-opts=viewer_lifecycle-allow_idle=yes',
             '--input-ipc-server=' + self.pipe, '--log-file=' + str(self.out / 'player.log'),

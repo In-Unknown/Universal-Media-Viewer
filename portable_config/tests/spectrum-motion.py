@@ -6,7 +6,7 @@ from player_session import ROOT
 
 out=ROOT/'portable_config/cache/spectrum-motion'
 out.mkdir(parents=True,exist_ok=True)
-r=subprocess.run([str(ROOT/'mpv.exe'),'--no-config','--pause','--vo=null','--ao=null',
+r=subprocess.run([str(ROOT/'build/runtime/mpv.exe'),'--no-config','--pause','--vo=null','--ao=null',
     '--script='+str(ROOT/'portable_config/tests/spectrum-motion.lua'),
     str(ROOT/'portable_config/cache/spectrum-resolution/detail.wav')],capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=25)
 (out/'motion.log').write_text(r.stdout+r.stderr,encoding='utf-8')

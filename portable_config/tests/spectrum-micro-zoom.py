@@ -1,5 +1,5 @@
-"""Shared wheel zoom reaches 20 ms, refines real data, and returns to 30 s."""
-import json,time
+"""Check one-sample zoom, decoded tiles and return to 30 s in both media modes."""
+import json,math,time
 from PIL import Image
 from player_session import Player,ROOT
 
@@ -31,12 +31,21 @@ with Player(out) as p:
         p.wait(lambda:status().get('ready',0)>0 and status().get('refining') is False,25)
         fine=status();assert fine['errors']==0,fine
         assert fine['target_step']<=max(1/48000,.02/fine['pixel_width']),fine
-        wheel(1,3);time.sleep(.1);assert status()['duration']==.02
+        period=1/p.prop('viewer-audio-source-rate')
+        extra=0;half=.01
+        while half>period/2:
+            step=10**math.floor(math.log10(half)-1e-10)
+            half=max(period/2,(math.ceil(half/step-1e-9)-1)*step)
+            extra+=1
+        wheel(1,extra+2)
+        p.wait(lambda: abs(status()['duration']-period)<5.1e-7)
+        p.wait(lambda: status().get('ready',0)>0 and not status()['refining'],25)
+        fine=status();assert abs(fine['target_step']-period)<5.1e-7 and fine['level_columns']>0 and fine['errors']==0,fine
         path=out/(kind+'.png');p.cmd('screenshot-to-file',str(path),'window')
         b=bounds();im=Image.open(path)
         crop=im.crop((int(b['x'])-2,int(b.get('header_y',b['y']-40))-4,int(b['x']+b['w'])+2,int(b['y']+b['h'])+4))
         shots.append(crop)
-        wheel(-1,32);p.wait(lambda:status().get('duration')==30)
+        wheel(-1,32+extra);p.wait(lambda:status().get('duration')==30)
         reports.append({'kind':kind,'fine':fine,'restored_duration':status()['duration']})
     assert 'Lua error' not in (out/'player.log').read_text(encoding='utf-8',errors='replace')
 sheet=Image.new('RGB',(max(im.width for im in shots),sum(im.height for im in shots)))
@@ -44,4 +53,4 @@ y=0
 for im in shots:sheet.paste(im,(0,y));y+=im.height
 sheet.save(out/'charts.png')
 (out/'report.json').write_text(json.dumps(reports,indent=2),encoding='utf-8')
-print('PASS audio/video +/-0.01 s, real sample refinement, clamp and zoom back to +/-15 s')
+print('PASS audio and video one-sample spans, decoded tiles and return to 30 s')

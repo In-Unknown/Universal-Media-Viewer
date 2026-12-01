@@ -20,6 +20,7 @@ from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "release" / "dist"
+RUNTIME = ROOT / "build/runtime"
 EXCLUDE_SOURCE_SUFFIXES = {
     ".exe", ".dll", ".com", ".lib", ".a", ".o", ".obj", ".pdb",
     ".ilk", ".pyc", ".zip", ".7z", ".rar", ".msi", ".msix",
@@ -38,6 +39,8 @@ def git(*args: str) -> str:
 def tracked_paths() -> set[PurePosixPath]:
     data = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT)
     paths = {PurePosixPath(os.fsdecode(item)) for item in data.split(b"\0") if item}
+    deleted = subprocess.check_output(["git", "ls-files", "-z", "--deleted"], cwd=ROOT)
+    paths.difference_update(PurePosixPath(os.fsdecode(item)) for item in deleted.split(b"\0") if item)
     # Include the release recipe in a local build before its first commit.
     paths.update(PurePosixPath("release") / name for name in
                  ("build_release.py", "installer.iss", "README.md", "languages/ChineseSimplified.isl"))
@@ -50,6 +53,8 @@ def source_path(path: PurePosixPath) -> bool:
         return False
     if parts[:2] in (("portable_config", "cache"), ("portable_config", "watch_later")):
         return False
+    if parts[:2] == ("src", "core"):
+        return True
     if path.suffix.lower() in EXCLUDE_SOURCE_SUFFIXES:
         return False
     if path.suffix.lower() in {".png", ".ico", ".jpg", ".jpeg", ".webp"}:
@@ -83,8 +88,22 @@ def runtime_path(path: PurePosixPath) -> bool:
     return path.name != "VIEWER-ARCHITECTURE.md"
 
 
+POPUP = PurePosixPath("portable_config/script-modules/viewer-menu-raster.dll")
+
+
+def build_popup():
+    compiler = Path(os.environ.get("MSYS2_ROOT", "C:/msys64")) / "mingw64/bin/gcc.exe"
+    output = RUNTIME / POPUP
+    output.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run([str(compiler), "-O2", "-shared", "-Wall", "-Werror",
+                    str(ROOT / POPUP.with_suffix(".c")), "-lass", "-lgdi32", "-luser32", "-ldwmapi",
+                    "-o", str(output)], check=True)
+
+
 def local_file(path: PurePosixPath) -> Path:
-    candidate = ROOT.joinpath(*path.parts)
+    if path == POPUP:
+        return RUNTIME / path
+    candidate = (RUNTIME if len(path.parts) == 1 and path.suffix.lower() in {".exe", ".dll", ".com"} else ROOT).joinpath(*path.parts)
     if not candidate.is_file() or candidate.is_symlink() or candidate.is_junction():
         raise RuntimeError(f"Missing or linked release input: {path}")
     return candidate
@@ -217,59 +236,37 @@ def find_iscc() -> Path:
     raise RuntimeError("Inno Setup 6 is required (winget install --id JRSoftware.InnoSetup -e)")
 
 
+def prepare_native_runtime() -> None:
+    """Incremental compile from tracked sources; reuse integration evidence only for identical artifacts."""
+    subprocess.run(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
+                    str(ROOT / "native/mpv/build-core.ps1")], cwd=ROOT, check=True)
+    sys.path.insert(0, str(ROOT / "native/mpv"))
+    from runtime_artifact import validate
+    try:
+        validate()
+    except (OSError, ValueError, KeyError, RuntimeError):
+        subprocess.run([sys.executable, str(ROOT / "native/mpv/verify-runtime.py")], cwd=ROOT, check=True)
+    subprocess.run([sys.executable, str(ROOT / "native/mpv/deploy-runtime.py")], cwd=ROOT, check=True)
+
+
 def validate_native_build() -> str:
     """Publishing must use the currently verified native runtime, not a stale EXE."""
     subprocess.run([sys.executable, str(ROOT / "release/build_app_icon.py"), "--verify"],
                    cwd=ROOT, check=True)
-    stage = ROOT / "portable_config/cache/native-build/core-scene-build-runtime"
-    validation_file, manifest_file = stage / "validation.json", stage / "runtime-manifest.json"
-    if not validation_file.is_file() or not manifest_file.is_file():
-        # deploy-runtime.py creates this state only after checking the complete
-        # validation suite and all staged hashes. Keep the exact installed
-        # hashes as a durable attestation when disposable build cache is gone.
-        state_file = ROOT / ".local-recovery/native-presentation/current.json"
-        if not state_file.is_file():
-            raise RuntimeError("Native build verification and deployment state are missing")
-        state = json.loads(state_file.read_text(encoding="utf-8"))
-        files = state.get("files", [])
-        if not state.get("active") or not files or not any(item.get("path") == "mpv.exe" for item in files):
-            raise RuntimeError("Native deployment state is incomplete")
-        for item in files:
-            relative = Path(item["path"])
-            installed = (ROOT / relative).resolve()
-            if relative.is_absolute() or ".." in relative.parts or not installed.is_relative_to(ROOT.resolve()):
-                raise RuntimeError("Unsafe native deployment path")
-            if not installed.is_file() or installed.is_symlink() or sha256(installed) != item["installed_sha256"]:
-                raise RuntimeError("Deployed runtime differs from its validated installation state")
-        return "validated-deployment-state"
-    validation = json.loads(validation_file.read_text(encoding="utf-8-sig"))
-    manifest = json.loads(manifest_file.read_text(encoding="utf-8-sig"))
-    if validation["executable_sha256"] != sha256(ROOT / "mpv.exe"):
-        raise RuntimeError("Deployed mpv.exe differs from the verified build")
-    if validation["manifest_sha256"] != sha256(manifest_file):
-        raise RuntimeError("Native runtime manifest differs from verification")
-    required = {"test-scene-core", "test-scene-color", "test-viewer-scenes", "test-scene-transitions",
-                "test-compositor", "test-viewer-ui", "test-viewer-ui --scroll-only",
-                "test-zoom-cadence", "test-info-switch-cadence", "test-startup-focus"}
-    completed = {entry["test"] for entry in validation["tests"]}
-    if not required.issubset(completed):
-        raise RuntimeError("Native verification suite is incomplete")
+    sys.path.insert(0, str(ROOT / "native/mpv"))
+    from runtime_artifact import validate
+    manifest = validate()
     for entry in manifest["files"]:
-        name = entry["name"]
-        if Path(name).name != name or Path(name).suffix.lower() not in {".exe", ".dll"}:
-            raise RuntimeError("Invalid native runtime manifest entry")
-        if sha256(ROOT / name) != entry["sha256"]:
-            raise RuntimeError("Installed native runtime differs from verification")
-    return "native-build-validation"
+        if sha256(RUNTIME / entry["name"]) != entry["sha256"]:
+            raise RuntimeError("Staged runtime differs from verified core")
+    return "tracked-source-native-build"
 
 
-def installer(stage: Path, output: Path, version: str, base: str, portable: Path) -> Path:
+def installer(stage: Path, output: Path, version: str, base: str) -> Path:
     iscc = find_iscc()
     template = ROOT / "release/installer.iss"
     defines = {"Stage": str(stage), "Version": version, "OutputDir": str(output),
-               "InstallerBase": base, "PortableSHA256": sha256(portable),
-               "PortableUrl": ("https://github.com/" + repository() + "/releases/download/v" +
-                               version + "/" + portable.name)}
+               "InstallerBase": base}
     command = [str(iscc), *(f"/D{key}={value}" for key, value in defines.items()), str(template)]
     subprocess.run(command, cwd=ROOT, check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     result = output / (base + ".exe")
@@ -355,6 +352,15 @@ def repository() -> str:
     return match.group(1)
 
 
+def validate_powershell_scripts() -> None:
+    check = ROOT / "release/check-powershell.ps1"
+    result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive",
+                             "-ExecutionPolicy", "Bypass", "-File", str(check)],
+                            cwd=ROOT, capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError("Windows PowerShell syntax check failed: " + result.stderr.strip())
+
+
 def upload(repo: str, tag: str, commit: str, assets: list[Path], publish: bool) -> None:
     token = github_token()
     base = f"https://api.github.com/repos/{repo}/releases"
@@ -383,6 +389,9 @@ def upload(repo: str, tag: str, commit: str, assets: list[Path], publish: bool) 
         payload = {"tag_name": tag, "target_commitish": commit, "name": tag, "draft": True,
                    "body": body}
         release = api("POST", base, token, json.dumps(payload).encode("utf-8"))
+    if release.get("draft") and release.get("target_commitish") != commit:
+        release = api("PATCH", base + "/" + str(release["id"]), token,
+                      json.dumps({"target_commitish": commit}).encode("utf-8"))
     existing = {item["name"] for item in release.get("assets", [])}
     duplicate = existing.intersection(path.name for path in assets)
     if duplicate:
@@ -417,8 +426,9 @@ def main() -> None:
         parser.error("Version contains unsupported characters")
     if args.upload and git("status", "--porcelain"):
         parser.error("Commit all source changes before uploading a release")
-    if args.upload:
-        print("Native provenance:", validate_native_build())
+    prepare_native_runtime()
+    print("Native provenance:", validate_native_build())
+    validate_powershell_scripts()
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=True)
     base = f"umv-{version}-windows-x64"
@@ -429,9 +439,12 @@ def main() -> None:
     artifacts = [portable, setup, source_zip, sums]
     if not args.force and any(path.exists() for path in artifacts):
         parser.error("Output already exists; use --force to replace local artifacts")
+    build_popup()
     tracked = tracked_paths()
+    tracked.update((POPUP.with_suffix(".c"), POPUP.with_name("viewer-menu-drawing.lua")))
     runtime = {path for path in tracked if runtime_path(path)}
-    runtime.update(PurePosixPath(file.name) for file in ROOT.glob("*.dll") if file.is_file())
+    runtime.update(PurePosixPath(file.name) for file in RUNTIME.glob("*.dll") if file.is_file())
+    runtime.update((PurePosixPath("umv.exe"), POPUP))
     runtime.update(verified_media_tools())
     runtime.update(verified_document_runtime())
     runtime.update(verified_vector_runtime())
@@ -445,13 +458,15 @@ def main() -> None:
     clean = not bool(git("status", "--porcelain"))
     with tempfile.TemporaryDirectory(prefix="stage-", dir=output) as temporary:
         work = Path(temporary)
-        runtime_stage, source_stage = work / "runtime", work / "source"
-        runtime_stage.mkdir(); source_stage.mkdir()
+        runtime_stage, installer_stage, source_stage = work / "runtime", work / "installer", work / "source"
+        runtime_stage.mkdir(); installer_stage.mkdir(); source_stage.mkdir()
         stage_files(runtime_stage, runtime, version, commit, clean)
+        installer_runtime = {path for path in runtime if not path.is_relative_to(FFMPEG_REL)}
+        stage_files(installer_stage, installer_runtime, version, commit, clean)
         stage_files(source_stage, source, version, commit, clean)
         make_zip(runtime_stage, portable, f"umv-{version}", epoch)
         make_zip(source_stage, source_zip, f"umv-{version}-source", epoch)
-        built = installer(runtime_stage, output, version, setup.stem, portable)
+        built = installer(installer_stage, output, version, setup.stem)
         assert built == setup
     sums.write_text("".join(f"{sha256(path)}  {path.name}\n" for path in artifacts[:-1]), encoding="ascii")
     for path in artifacts:

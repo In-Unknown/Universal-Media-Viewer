@@ -10,12 +10,6 @@
 #ifndef InstallerBase
   #error InstallerBase is required
 #endif
-#ifndef PortableUrl
-  #error PortableUrl is required
-#endif
-#ifndef PortableSHA256
-  #error PortableSHA256 is required
-#endif
 
 [Setup]
 AppId={{54E48A37-9130-4F7B-9471-6541A2B793E8}
@@ -45,8 +39,7 @@ SetupIconFile={#Stage}\portable_config\icons\app.ico
 Name: "chinesesimp"; MessagesFile: "languages\ChineseSimplified.isl"
 
 [Files]
-Source: "{tmp}\umv-runtime\umv-{#Version}\*"; DestDir: "{app}"; Flags: external recursesubdirs createallsubdirs ignoreversion
-Source: "installer-runtime.ps1"; Flags: dontcopy
+Source: "{#Stage}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "installer-register.ps1"; Flags: dontcopy
 
 [Icons]
@@ -70,30 +63,6 @@ Type: files; Name: "{app}\portable_config\windows\media-source-shell-state.json"
 Type: files; Name: "{app}\portable_config\windows\installation-mode.flag"
 
 [Code]
-function PrepareToInstall(var NeedsRestart: Boolean): String;
-var
-  Archive, Shell, Script, Parameters: String;
-  ResultCode: Integer;
-begin
-  Result := '';
-  WizardForm.StatusLabel.Caption := '正在下载并校验 UMV 运行包…';
-  try
-    DownloadTemporaryFile('{#PortableUrl}', 'umv-runtime.zip', '{#PortableSHA256}', nil);
-    Archive := ExpandConstant('{tmp}\umv-runtime.zip');
-  except
-    Result := '运行包下载或 SHA-256 校验失败：' + GetExceptionMessage;
-    Exit;
-  end;
-  ExtractTemporaryFile('installer-runtime.ps1');
-  Script := ExpandConstant('{tmp}\installer-runtime.ps1');
-  Shell := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
-  Parameters := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + Script +
-    '" -Archive "' + Archive + '" -Destination "' + ExpandConstant('{tmp}\umv-runtime') +
-    '" -Version "{#Version}"';
-  if not Exec(Shell, Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) or (ResultCode <> 0) then
-    Result := '运行包解压失败，退出码：' + IntToStr(ResultCode);
-end;
-
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
@@ -136,12 +105,4 @@ begin
     if ResultCode <> 0 then
       RaiseException('停用关联维护失败，退出码：' + IntToStr(ResultCode));
   end;
-end;
-
-procedure DeinitializeUninstall();
-var
-  ResultCode: Integer;
-begin
-  { Explorer may already have restarted itself. A second launch hands off to it. }
-  Exec(ExpandConstant('{sys}\explorer.exe'), '', '', SW_SHOWNORMAL, ewNoWait, ResultCode);
 end;

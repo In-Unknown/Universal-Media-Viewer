@@ -89,8 +89,8 @@ def build(index: int | None, verify: bool) -> None:
         raise RuntimeError("Selected icon index differs from release metadata")
     svg = ROOT / "release" / "assets" / "app-icons" / f"{index:02}.svg"
     renderer = ROOT / "portable_config" / "windows" / "resvg-0.50" / "resvg.exe"
-    source = ROOT / "mpv.exe"
-    destination = ROOT / "umv.exe"
+    source = ROOT / "build/runtime/mpv.exe"
+    destination = ROOT / "build/runtime/umv.exe"
     icon = ROOT / "portable_config" / "icons" / "app.ico"
     if not all(path.is_file() for path in (svg, renderer, source)):
         raise RuntimeError("App icon source, renderer, or verified native player is missing")

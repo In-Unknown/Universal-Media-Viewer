@@ -829,6 +829,12 @@ mp.add_key_binding('MBTN_LEFT','video-canvas-click',function(e)
 end,{complex=true})
 mp.add_key_binding('MBTN_LEFT_DBL','video-canvas-double',function()
     cancel_pause()
+    if image_mode or audio_mode or info or mp.get_property_native('user-data/mpv/console/open',false)
+        or mp.get_property_native('user-data/viewer/context-menu-open',false) then return end
+    local p=mp.get_property_native('mouse-pos') or mouse
+    local _,_,top=geometry()
+    if p.y<top and top_visible() then return end
+    mp.commandv('no-osd','cycle','fullscreen')
 end)
 mp.register_event('end-file',cancel_pause)
 mp.observe_property('focused','bool',function(_,focused) if focused==false then cancel_pause();press_position=nil end end)

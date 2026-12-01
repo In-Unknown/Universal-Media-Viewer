@@ -9,9 +9,13 @@ function M.bounds(p,s)
 end
 function M.header(a,b,span,color)
     local s=b.s or 1
+    local label
+    if span<.001 then label=string.format('%.5g µs',span*1e6)
+    elseif span<.01 then label=string.format('%g ms',span*1000)
+    else label=string.format('%g s',span) end
     for _,v in ipairs({{b.x,7,'−'},{b.x+b.w,9,'+'}}) do
         a:new_event();a:pos(v[1],b.header_y);a:an(v[2])
-        a:append(string.format('{\\fnSegoe UI\\fs%g\\bord0\\shad0\\1c&H%s&}%s%g s',M.time_size*s,color,v[3],span))
+        a:append(string.format('{\\fnSegoe UI\\fs%g\\bord0\\shad0\\1c&H%s&}%s%s',M.time_size*s,color,v[3],label))
     end
 end
 return M

@@ -14,6 +14,7 @@ portable_config/tests/cadence/
 *.pyc
 .pytest_cache/
 /release/dist/
+/release/local-deployment.json
 
 # Superseded Shell images may remain locked until Explorer exits.
 /portable_config/windows/media-shell-v6.dll
@@ -61,3 +62,8 @@ portable_config/tests/cadence/
 !/task-records/**/images/**
 !/task-records/**/attachment-manifest.json
 !/task-records/**/attachments.json
+
+# Compiled core and staged runtime are not source.
+/build/
+/*.exe
+/*.com

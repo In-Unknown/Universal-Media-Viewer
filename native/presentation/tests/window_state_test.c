@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: LGPL-2.1-or-later */
-#include "../window_state.h"
+#include "viewer_window_state.h"
 #include <assert.h>
 #include <limits.h>
 #include <stdio.h>

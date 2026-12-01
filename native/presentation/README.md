@@ -1,7 +1,9 @@
+Implementations now live in `src/core/misc/viewer_*`; this directory retains design notes and tests.
+
 # Native scene protocol core
 
 This is the portable C ownership/state core used by the Win32/D3D11 adapter in
-`../mpv/bridge`. These modules themselves have no platform dependencies. Integration
+`../../src/core/video/out/`. These modules themselves have no platform dependencies. Integration
 and actual compositor evidence are documented in [BUILD.md](../mpv/BUILD.md); pure
 unit tests alone are not evidence about displayed pixels.
 
@@ -54,7 +56,7 @@ From repository root (PowerShell):
 ```powershell
 $out = Join-Path $env:TEMP 'mpv-viewer-scene-store-test.exe'
 & 'C:/msys64/mingw64/bin/gcc.exe' -std=c11 -Wall -Wextra -Werror -pedantic -O2 `
-  native/presentation/scene_store.c native/presentation/tests/scene_store_test.c -o $out
+  -Isrc/core/misc src/core/misc/viewer_scene_store.c native/presentation/tests/scene_store_test.c -o $out
 if ($LASTEXITCODE -ne 0) { throw 'Compilation failed' }
 & $out
 if ($LASTEXITCODE -ne 0) { throw 'Tests failed' }
