@@ -33,6 +33,7 @@ ChangesAssociations=yes
 CloseApplications=force
 RestartApplications=yes
 UninstallDisplayIcon={app}\umv.exe
+SetupLogging=yes
 SetupIconFile={#Stage}\portable_config\icons\app.ico
 
 [Languages]
@@ -61,6 +62,8 @@ Type: filesandordirs; Name: "{app}\portable_config\watch_later"
 Type: files; Name: "{app}\portable_config\windows\shell-state.json"
 Type: files; Name: "{app}\portable_config\windows\media-source-shell-state.json"
 Type: files; Name: "{app}\portable_config\windows\installation-mode.flag"
+
+#include "installer-media.iss"
 
 [Code]
 procedure CurStepChanged(CurStep: TSetupStep);

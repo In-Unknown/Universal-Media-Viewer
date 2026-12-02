@@ -689,26 +689,10 @@ Gyan 8.1.2 full static x64 release URL, ZIP size/SHA-256 and individual EXE hash
 The official build provider hosts the ZIP on GitHub; the download is about
 254 MiB, and the two installed tools total about 462 MiB.
 
-`scripts/viewer-dependencies.lua` checks the local files at player startup and
-before the first file opens. A fast size check avoids downloading or hashing
-large binaries on ordinary launches. When missing or incomplete, it launches
-`windows/ensure-media-tools.ps1` asynchronously using Windows PowerShell 5.1.
-The first load waits for installation, with download/verification progress.
-After failure it continues basic playback, displays a retry-on-reopen message,
-and skips external metadata/artwork/spectrum jobs rather than crashing scripts.
+Windows Setup runs `windows/ensure-media-tools.ps1` before installing application files. The wizard reports the source, HTTP response, received bytes, transfer speed and hash checks. It tries the pinned release URL and then the official asset API if the first transfer fails or stays slow. Setup can reuse matching binaries from an existing installation and tracks both files for rollback and uninstall. Preparation failures offer a retry and leave the destination untouched.
 
-The installer uses HTTPS, validates the pinned ZIP and executable hashes,
-extracts only the two programs plus LICENSE/README to a private staging folder,
-and then publishes validated files under `windows/ffmpeg/`. All generated files
-stay inside that ignored directory. A file lock coordinates concurrent players.
-Interrupted partial downloads are cleaned by the next lock owner. Already valid
-executables are preserved, including files used by another player. No Python,
-7-Zip, system FFmpeg, scheduled job or global installation is required. A new
-checkout needs network access for its first install; subsequent starts are offline.
+The portable archive contains both verified binaries. At startup `scripts/viewer-dependencies.lua` publishes their local availability without launching a downloader or delaying playback. The native cover worker and Lua use the same project-local tool paths. Developers can provision the tools explicitly using Windows PowerShell 5.1. The helper serializes concurrent writers with a file lock.
 
-`viewer-tools.lua` and the native cover worker resolve project-local paths only.
-Both registration scripts ensure dependencies before registering Shell support;
-Explorer callbacks themselves never download or wait for network access.
 For offline provisioning, copy the verified `windows/ffmpeg/` directory or run
 `ensure-media-tools.ps1 -PackagePath <official-zip>`; the same hashes are required.
 Update the manifest deliberately to change versions; no floating latest URL.

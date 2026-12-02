@@ -273,8 +273,13 @@ def installer(stage: Path, output: Path, version: str, base: str) -> Path:
     template = ROOT / "release/installer.iss"
     defines = {"Stage": str(stage), "Version": version, "OutputDir": str(output),
                "InstallerBase": base}
+    manifest = json.loads((stage / "portable_config/windows/media-tools.json").read_text(encoding="utf-8"))
+    sizes = {entry["name"]: entry["bytes"] for entry in manifest["files"]}
+    defines.update(FFmpegSize=str(sizes["ffmpeg.exe"]), FFprobeSize=str(sizes["ffprobe.exe"]))
     command = [str(iscc), *(f"/D{key}={value}" for key, value in defines.items()), str(template)]
-    subprocess.run(command, cwd=ROOT, check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    compile_result = subprocess.run(command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if compile_result.returncode:
+        raise RuntimeError("Inno Setup compilation failed:\n" + compile_result.stdout.decode(errors="replace")[-2400:])
     result = output / (base + ".exe")
     if not result.is_file() or result.stat().st_size < 1024 * 1024:
         raise RuntimeError("Inno Setup did not create the installer")
@@ -391,7 +396,7 @@ def upload(repo: str, tag: str, commit: str, assets: list[Path], publish: bool) 
                 "- 安装版：下载 `*-setup.exe`，使用中文向导选择位置；默认启用文件关联维护，卸载时停止进程并处理资源管理器占用的文件。\n"
                 "- AI：PDF 兼容型按视窗矢量重绘；PostScript 型 AI/EPS 使用完整打包的 Ghostscript 运行时。\n"
                 "- `*-source.zip` 为单独整理的源码包；`SHA256SUMS.txt` 用于校验下载。\n\n"
-                "缺失的媒体组件会在启动时按锁定版本下载并校验。若 Windows 拒绝修改受保护的默认应用，请在系统设置中手动选择。")
+                "安装向导在安装期间准备并校验 FFmpeg 和 ffprobe；便携版已内置。若 Windows 拒绝修改受保护的默认应用，请在系统设置中手动选择。")
         payload = {"tag_name": tag, "target_commitish": commit, "name": tag, "draft": True,
                    "body": body}
         release = api("POST", base, token, json.dumps(payload).encode("utf-8"))
@@ -467,8 +472,10 @@ def main() -> None:
         runtime_stage, installer_stage, source_stage = work / "runtime", work / "installer", work / "source"
         runtime_stage.mkdir(); installer_stage.mkdir(); source_stage.mkdir()
         stage_files(runtime_stage, runtime, version, commit, clean)
-        installer_runtime = {path for path in runtime if not path.is_relative_to(FFMPEG_REL)}
+        installer_runtime = runtime - {FFMPEG_REL / 'bin' / name for name in ('ffmpeg.exe', 'ffprobe.exe')}
         stage_files(installer_stage, installer_runtime, version, commit, clean)
+        # The wizard installs the same runtime, including the two externally verified binaries.
+        shutil.copyfile(runtime_stage / "RELEASE-MANIFEST.json", installer_stage / "RELEASE-MANIFEST.json")
         stage_files(source_stage, source, version, commit, clean)
         make_zip(runtime_stage, portable, f"umv-{version}", epoch)
         make_zip(source_stage, source_zip, f"umv-{version}-source", epoch)
