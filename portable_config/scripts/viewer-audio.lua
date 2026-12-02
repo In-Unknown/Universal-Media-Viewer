@@ -280,13 +280,10 @@ local function select_entry(entry)
 end
 local function adjacent(delta)
     for i,q in ipairs(queue) do if q.path==item.path then
-        local n=i+delta
-        if n<1 or n>#queue then
-            if playback.state()~='stop' then n=(n-1)%#queue+1 else toast(delta>0 and '已是最后一首' or '已是第一首');return end
-        end
-        select_entry(queue[n]);return
+        if #queue>1 then select_entry(queue[(i-1+delta)%#queue+1]) end
+        return
     end end
-    mp.commandv('playlist-'..(delta>0 and 'next' or 'prev'),'weak')
+    mp.commandv('script-message-to','viewer_playback','adjacent',delta)
 end
 rebuild_queue=function()
     if not active then return end

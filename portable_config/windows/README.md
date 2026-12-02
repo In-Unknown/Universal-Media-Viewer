@@ -388,11 +388,11 @@ selection is separately reported and still requires the user's Windows choice.
 `viewer-taskbar-group.cpp` sets per-window `System.AppUserModel.ID` and relaunch
 metadata through `SHGetPropertyStoreForWindow`. Actual decoded video, audio and
 image files use the `mpv.Viewer.Video`, `mpv.Viewer.Audio` and `mpv.Viewer.Image`
-families. A `.Names.<hash>` suffix versions the shared caption because Explorer
-caches the first caption for each ID even after its name property changes.
+families. Group IDs stay stable across file changes.
 `taskbar-thumbnail.lua` updates the identity when the media kind changes.
-The Shell uses `RelaunchIconResource` from `../icons/groups/*.ico` for combined
-groups; individual windows keep their content-specific `WM_SETICON` covers.
+The Shell loads combined icons from resources 101–103 in `viewer-taskbar-group-v3.dll`.
+The installer and portable location bootstrap repair stale UMV implicit shortcuts
+that still point to a previous installation. Individual windows retain the file cover.
 Windows' existing combine preference is respected, without registry changes.
 The oldest group member aggregates real filenames from private window properties
 every 750 ms and fits the label to the taskbar's accessible button width, retaining
@@ -400,7 +400,7 @@ the trailing “等”. Other members use that shared caption. Width changes mus
 for 1.8 seconds to avoid feedback from Explorer's regrouping animations. Content
 icons are not recaptured. See [Microsoft's group icon property documentation](https://learn.microsoft.com/en-us/windows/win32/properties/props-system-appusermodel-relaunchiconresource).
 
-Build `viewer-taskbar-group-v2.dll` with `./build-taskbar-group.ps1` (MinGW-w64). The DLL links its
+Build `viewer-taskbar-group-v3.dll` with `./build-taskbar-group.ps1` (MinGW-w64). The DLL links its
 runtime statically and depends only on Windows system DLLs. Rebuild group assets
 with `node ../icons/build-icons.cjs groups` and `NODE_PATH` pointing to `sharp`.
 Each of the 11 icon sizes is rasterized directly from the supplied SVG.

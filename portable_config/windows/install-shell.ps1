@@ -201,6 +201,16 @@ foreach($prog in @('io.mpv.file','io.mpv.image','io.mpv.video','io.mpv.audio','u
     Set-Value "Software\Classes\$prog\DefaultIcon" '' '%1'
 }
 Set-Value 'Software\Classes\io.mpv.file\shell\open\command' '' $command
+# One Shell selection arrives as an IDataObject, even above Explorer's
+# per-document verb limit. The target starts one process per filesystem item.
+$openSelection=$shellPolicy.openSelection
+Set-Value "Software\Classes\CLSID\$openSelection\InprocServer32" '' $iconDll
+Set-Value "Software\Classes\CLSID\$openSelection\InprocServer32" 'ThreadingModel' 'Apartment'
+foreach($id in $shellPolicy.acceptedProgIds){
+    Set-Value "Software\Classes\$id\shell\open" 'MultiSelectModel' 'Player'
+    Set-Value "Software\Classes\$id\shell\open\DropTarget" 'CLSID' $openSelection
+}
+& (Join-Path $PSScriptRoot 'repair-taskbar-shortcuts.ps1')
 if($RepairDefaultsFor.Count){
     & (Join-Path $PSScriptRoot 'set-default-associations.ps1') -Extensions $RepairDefaultsFor
     if($LASTEXITCODE -ne 0){throw 'Default backend verification failed'}

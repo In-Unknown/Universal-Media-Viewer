@@ -1,6 +1,7 @@
 -- Descriptions are display metadata; signatures come from this mpv binary.
 local M={}
 local descriptions={
+ ['viewer-directory-list']='按目录顺序补全播放列表，并保留当前播放位置',
  ['viewer-scene-status']='读取原生场景状态',['viewer-scene-enable']='启用原生场景协议',
  ['viewer-scene-submit']='提交完整原生场景',['viewer-scene-part']='提交界面场景组件',
  ['viewer-scene-upload']='上传原生位图资源',['viewer-scene-release']='释放位图资源句柄',

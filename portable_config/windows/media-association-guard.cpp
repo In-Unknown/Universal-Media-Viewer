@@ -37,10 +37,20 @@ void cleanupRemovedPlayer(const std::filesystem::path& dir,const associations::P
     for(const auto& id:policy->accepted){
         auto base=L"Software\\Classes\\"+id;
         if(!_wcsicmp(associations::readValue(HKEY_CURRENT_USER,base+L"\\shell\\open\\command",L"").c_str(),command.c_str())){
+            auto location=associations::readValue(HKEY_CURRENT_USER,base+L"\\shell\\open\\DropTarget",L"CLSID");
+            if(location==policy->openSelection){
+                removeOwnedValue(base+L"\\shell\\open\\DropTarget",L"CLSID",location);
+                removeOwnedValue(base+L"\\shell\\open",L"MultiSelectModel",L"Player");
+            }
             removeOwnedValue(base+L"\\shell\\open\\command",L"",command);
             removeOwnedValue(base+L"\\DefaultIcon",L"",L"%1");
             removeOwnedValue(base+L"\\shellex\\IconHandler",L"",policy->icon);
         }
+    }
+    auto selectionServer=L"Software\\Classes\\CLSID\\"+policy->openSelection+L"\\InprocServer32";
+    if(!_wcsicmp(associations::readValue(HKEY_CURRENT_USER,selectionServer,L"").c_str(),(dir/policy->iconProvider).c_str())){
+        removeOwnedValue(selectionServer,L"",(dir/policy->iconProvider).wstring());
+        removeOwnedValue(selectionServer,L"ThreadingModel",L"Apartment");
     }
     removeOwnedValue(L"Software\\RegisteredApplications",L"通用媒体视听器",L"Software\\mpv-viewer\\Capabilities");
     removeOwnedValue(L"Software\\RegisteredApplications",L"mpv Viewer",L"Software\\mpv-viewer\\Capabilities");

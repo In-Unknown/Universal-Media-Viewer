@@ -1,7 +1,7 @@
 # Windows 发布包
 
-本机源码、Git 和构建输出统一位于 `C:\D\01-Projects\02-PersonalDev\UMV`，实际运行目录为 `C:\Apps\umv-0.3.0`。
-每次修改从源码目录执行 `python release/deploy_local.py --version 0.3.0`。脚本构建便携包并验证 SHA-256，停止旧运行进程、恢复旧关联、清空运行目录，从新 ZIP 解压后重新注册并执行首次启动。按用户要求清空用户设置、播放记录和缓存。版本升级时更换版本参数，脚本从 `release/local-deployment.json` 读取旧运行目录。
+本机源码、Git 和构建输出统一位于 `C:\D\01-Projects\02-PersonalDev\UMV`，实际运行目录为 `C:\Apps\umv-0.3.1`。
+每次修改从源码目录执行 `python release/deploy_local.py --version 0.3.1`。脚本构建便携包并验证 SHA-256，停止旧运行进程、恢复旧关联、清空运行目录，从新 ZIP 解压后重新注册并执行首次启动。按用户要求清空用户设置、播放记录和缓存。版本升级时更换版本参数，脚本从 `release/local-deployment.json` 读取旧运行目录。
 发布入口先从 `src/core/` 增量编译核心，源码或产物改变时重新验证，再从 `build/runtime/` 打包。其他原生辅助组件的改动仍需运行各自构建脚本。`--existing-package` 只用于部署已构建且校验通过的包。
 
 程序图标按 `release/assets/app-icons/` 的编号 SVG 轮换：当前功能版本使用 `01.svg`，维修版本沿用。`build_app_icon.py` 生成多尺寸 ICO 并更新 `umv.exe` 图标资源；安装向导和开始菜单快捷方式使用同一 ICO。发布前会核对这三者与选中 SVG 的一致性。

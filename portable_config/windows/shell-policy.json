@@ -3,6 +3,7 @@
   "acceptedProgIds": ["io.mpv.file", "io.mpv.image", "io.mpv.video", "io.mpv.audio", "mpv.exe", "Applications\\mpv.exe", "umv.exe", "Applications\\umv.exe"],
   "iconHandler": "{4B7D7498-6034-44AC-A25B-2611E953BC74}",
   "thumbnailHandler": "{ADC48BB8-4AC5-40A2-B84D-132DC3E4B457}",
+  "openSelection": "{67360BD5-B02C-4C7A-836F-602FD81C3AB8}",
   "iconProviderPath": "media-shell-v12.dll",
   "thumbnailProviderPath": "media-shell-v12.dll",
   "thumbnailInterface": "{e357fccd-a995-4576-b01f-234630154e96}",

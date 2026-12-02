@@ -6651,6 +6651,34 @@ static void cmd_loadfile(void *p)
     mp_wakeup_core(mpctx);
 }
 
+// Install one completed directory snapshot. Preserve the entry currently being
+// decoded and reject stale scans after navigation or an explicit playlist edit.
+static void cmd_viewer_directory_list(void *p)
+{
+    struct mp_cmd_ctx *cmd = p;
+    struct MPContext *mpctx = cmd->mpctx;
+    struct playlist *pl = mpctx->playlist;
+    char **files = cmd->args[2].v.str_list;
+    int current = cmd->args[1].v.i;
+    int count = 0;
+    while (files && files[count])
+        count++;
+    if (pl->num_entries != 1 || !pl->current ||
+        pl->current->id != cmd->args[0].v.i64 || current < 0 || current >= count) {
+        cmd->success = false;
+        return;
+    }
+    for (int i = 0; i < count; i++) {
+        if (i != current)
+            playlist_append_file(pl, files[i]);
+    }
+    if (current)
+        playlist_move(pl, pl->current, playlist_entry_from_index(pl, current + 1));
+    cmd->result = (mpv_node){.format = MPV_FORMAT_FLAG, .u.flag = 1};
+    mp_notify(mpctx, MP_EVENT_CHANGE_PLAYLIST, NULL);
+    mp_wakeup_core(mpctx);
+}
+
 static void cmd_loadlist(void *p)
 {
     struct mp_cmd_ctx *cmd = p;
@@ -7986,6 +8014,9 @@ const struct mp_cmd_def mp_cmds[] = {
             {"options", OPT_KEYVALUELIST(v.str_list), .flags = MP_CMD_OPT_ARG},
         },
     },
+    { "viewer-directory-list", cmd_viewer_directory_list, {
+        {"entry-id", OPT_INT64(v.i64)}, {"index", OPT_INT(v.i)}, {"files", OPT_STRINGLIST(v.str_list)},
+    }},
     { "loadlist", cmd_loadlist,
         {
             {"url", OPT_STRING(v.s)},

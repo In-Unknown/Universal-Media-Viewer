@@ -4,7 +4,6 @@ local paths=assert(loadfile(mp.find_config_file('script-modules/viewer-paths.lua
 local metadata=assert(loadfile(mp.find_config_file('script-modules/viewer-metadata.lua')))()
 local source=assert(loadfile(mp.find_config_file('script-modules/viewer-media-source.lua')))()
 local content=assert(loadfile(mp.find_config_file('script-modules/viewer-content.lua')))()
-local discover=assert(loadfile(mp.find_config_file('script-modules/viewer-source-playlist.lua')))()
 local native=assert(loadfile(mp.find_config_file('script-modules/viewer-native.lua')))()
 local helper=mp.find_config_file('windows/viewer-image-worker-v4.exe')
 local vector_helper=mp.find_config_file('windows/vector-runtime/viewer-vector-worker.exe')
@@ -143,7 +142,6 @@ mp.add_hook('on_load',8,function(hook)
     -- of whether its height happens to cross a GPU texture-limit threshold.
     if ext~='exr' and ext~='tif' and ext~='tiff' and ext~='svg' and ext~='ai' then return end
     local m=metadata.read(path)
-    discover(source,source.path(path))
     hook:defer()
     files=create(path,false)
     local stem=files.stem

@@ -45,12 +45,10 @@ end
 mp.register_script_message('adjacent',function(delta)
     delta=(tonumber(delta) or 1)>0 and 1 or -1
     local pos,count=mp.get_property_number('playlist-pos',0),mp.get_property_number('playlist-count',0)
-    local target=(requested or pos)+delta
-    if target<0 or target>=count then
-        mp.commandv('script-message-to','viewer_feedback','toast',delta>0 and '已是最后一个' or '已是第一个');return
-    end
+    if count<=1 or pos<0 then return end
+    local target=((requested or pos)+delta)%count
     if mp.get_property_native('user-data/viewer/mode')~='image' then
-        mp.commandv('playlist-'..(delta>0 and 'next' or 'prev'),'weak');return
+        mp.set_property_number('playlist-pos',target);return
     end
     requested=target;advance()
 end)

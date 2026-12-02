@@ -28,6 +28,7 @@ try {
         if(!(Test-Path -LiteralPath $guard)){throw 'Association maintenance executable is missing'}
         if([string]$run.GetValue('UMV Associations') -ne $command){
             Start-Process -FilePath $guard -ArgumentList '--stop' -WindowStyle Hidden -Wait | Out-Null
+            & (Join-Path $PSScriptRoot 'repair-taskbar-shortcuts.ps1')
         }
         $run.SetValue('UMV Associations',$command,[Microsoft.Win32.RegistryValueKind]::String)
         Start-Process -FilePath $guard -ArgumentList '--watch' -WindowStyle Hidden | Out-Null

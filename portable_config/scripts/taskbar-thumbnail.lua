@@ -32,7 +32,8 @@ void viewer_taskbar_name_remove(void *);
 int __stdcall WideCharToMultiByte(unsigned int,unsigned long,const wchar_t *,int,char *,int,const char *,int *);
 ]]
 local u,g,k=ffi.load('user32'),ffi.load('gdi32'),ffi.load('kernel32')
-local shell_group=ffi.load(mp.find_config_file('windows/viewer-taskbar-group-v3.dll'))
+local group_library=mp.find_config_file('windows/viewer-taskbar-group-v3.dll'):gsub('/','\\')
+local shell_group=ffi.load(group_library)
 local window,original,owned=nil,nil,{}
 local generation,request,retry,opening=0,nil,nil,nil
 local capture_image=assert(loadfile(mp.find_config_file('script-modules/viewer-image-capture.lua')))()
@@ -140,14 +141,13 @@ local function update_name()
 end
 local function identity()
     local w=hwnd();if not w then return false end
-    if group_kind and group_window==w then return true end
+    if group_kind==category and group_window==w then return true end
     local path=mp.find_config_file('icons/groups/'..category..'.ico')
     if not path then return false end
     path=path:gsub('/','\\')
-    local result=shell_group.viewer_taskbar_identity(w,kind_ids[category],wide(path..',0'))
+    local result=shell_group.viewer_taskbar_identity(w,kind_ids[category],wide(group_library..',-'..(100+kind_ids[category])))
     if result<0 then mp.msg.warn('Taskbar identity failed: '..tonumber(result));return false end
     group_kind=category;group_window=w;group_icon_path=path
-    update_name()
     return true
 end
 local function install(small,large,state)
@@ -260,8 +260,10 @@ mp.register_event('start-file',function()
 end)
 mp.register_event('file-loaded',function()
     cancel();category=media.mode()
-    if #owned==0 then fallback() end
-    update_name();local token=generation
+    if #owned==0 or group_kind~=category then fallback() end
+    -- Taskbar accessibility is cross-process. Measure captions on its own
+    -- refresh timer so the Shell never holds up this script's file-loaded work.
+    local token=generation
     if category=='audio' then source_cover(token)
     else retry=mp.add_timeout(.25,function() retry=nil;capture(token,1) end) end
 end)

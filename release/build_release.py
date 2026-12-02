@@ -26,7 +26,7 @@ EXCLUDE_SOURCE_SUFFIXES = {
     ".ilk", ".pyc", ".zip", ".7z", ".rar", ".msi", ".msix",
     ".pdf", ".cur", ".ttf", ".otf", ".dat",
 }
-EXCLUDE_RUNTIME_SUFFIXES = {".c", ".cpp", ".h", ".cs", ".o", ".obj", ".pdb", ".ilk", ".lib", ".a", ".po", ".ps", ".upp", ".rst"}
+EXCLUDE_RUNTIME_SUFFIXES = {".rc", ".c", ".cpp", ".h", ".cs", ".o", ".obj", ".pdb", ".ilk", ".lib", ".a", ".po", ".ps", ".upp", ".rst"}
 FFMPEG_REL = PurePosixPath("portable_config/windows/ffmpeg")
 DOCUMENT_REL = PurePosixPath("portable_config/windows/document-codecs")
 VECTOR_REL = PurePosixPath("portable_config/windows/vector-runtime")

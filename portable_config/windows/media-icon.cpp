@@ -5,6 +5,7 @@
 #include <shlobj.h>
 #include <shlwapi.h>
 #include <atomic>
+#include <filesystem>
 #include <string>
 #include <thumbcache.h>
 #include <propsys.h>
@@ -12,6 +13,7 @@
 
 static const CLSID CLSID_MediaIcon = {0x4b7d7498,0x6034,0x44ac,{0xa2,0x5b,0x26,0x11,0xe9,0x53,0xbc,0x74}};
 static const CLSID CLSID_MediaThumbnail = {0xadc48bb8,0x4ac5,0x40a2,{0xb8,0x4d,0x13,0x2d,0xc3,0xe4,0xb4,0x57}};
+static const CLSID CLSID_OpenSelection={0x67360bd5,0xb02c,0x4c7a,{0x83,0x6f,0x60,0x2f,0xd8,0x1c,0x3a,0xb8}};
 static HMODULE module;
 static std::atomic<long> objects{0};
 class Icon final : public IPersistFile, public IExtractIconW {
@@ -110,11 +112,67 @@ public:
         return E_FAIL;
     }
 };
+// Explorer supplies the full selection in one Drop call. Each selected file
+// owns an independent viewer and can be opened across directories or formats.
+class OpenSelection final : public IDropTarget {
+    std::atomic<ULONG> refs{1};
+public:
+    OpenSelection(){ ++objects; }
+    ~OpenSelection(){ --objects; }
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid,void** out) override {
+        if(!out)return E_POINTER;
+        *out=nullptr;
+        if(iid!=IID_IUnknown && iid!=IID_IDropTarget)return E_NOINTERFACE;
+        *out=static_cast<IDropTarget*>(this);AddRef();return S_OK;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override {return ++refs;}
+    ULONG STDMETHODCALLTYPE Release() override {auto n=--refs;if(!n)delete this;return n;}
+    HRESULT STDMETHODCALLTYPE DragEnter(IDataObject*,DWORD,POINTL,DWORD* effect) override {
+        if(!effect)return E_POINTER;
+        *effect&=DROPEFFECT_COPY;return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE DragOver(DWORD,POINTL,DWORD* effect) override {
+        if(!effect)return E_POINTER;
+        *effect&=DROPEFFECT_COPY;return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE DragLeave() override {return S_OK;}
+    HRESULT STDMETHODCALLTYPE Drop(IDataObject* data,DWORD,POINTL,DWORD* effect) override {
+        if(!data || !effect)return E_POINTER;
+        *effect=DROPEFFECT_NONE;
+        IShellItemArray* items=nullptr;
+        HRESULT hr=SHCreateShellItemArrayFromDataObject(data,IID_PPV_ARGS(&items));
+        if(FAILED(hr))return hr;
+        DWORD count=0;hr=items->GetCount(&count);
+        auto exe=(std::filesystem::path(cover::directory(module)).parent_path().parent_path()/L"umv.exe").wstring();
+        HRESULT result=hr;
+        for(DWORD i=0;i<count;++i){
+            IShellItem* item=nullptr;PWSTR path=nullptr;
+            hr=items->GetItemAt(i,&item);
+            if(SUCCEEDED(hr)){
+                hr=item->GetDisplayName(SIGDN_FILESYSPATH,&path);
+                item->Release();
+            }
+            if(SUCCEEDED(hr)){
+                // Win32 filesystem paths cannot contain a quotation mark.
+                std::wstring args=L"\""+exe+L"\" -- \""+path+L"\"";
+                STARTUPINFOW startup{sizeof(startup)};PROCESS_INFORMATION child{};
+                if(CreateProcessW(exe.c_str(),args.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&startup,&child)){
+                    CloseHandle(child.hThread);CloseHandle(child.hProcess);
+                    *effect=DROPEFFECT_COPY;
+                }else hr=HRESULT_FROM_WIN32(GetLastError());
+                CoTaskMemFree(path);
+            }
+            if(FAILED(hr) && SUCCEEDED(result))result=hr;
+        }
+        items->Release();
+        return result;
+    }
+};
 class Factory final : public IClassFactory {
     std::atomic<ULONG> refs{1};
-    bool thumbnail;
+    CLSID type;
 public:
-    Factory(bool t):thumbnail(t){++objects;} ~Factory(){--objects;}
+    Factory(REFCLSID t):type(t){++objects;} ~Factory(){--objects;}
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid,void **out) override {
         if(!out)return E_POINTER;*out=nullptr;
         if(iid!=IID_IUnknown && iid!=IID_IClassFactory)return E_NOINTERFACE;
@@ -124,14 +182,18 @@ public:
     ULONG STDMETHODCALLTYPE Release() override{ULONG n=--refs;if(!n)delete this;return n;}
     HRESULT STDMETHODCALLTYPE CreateInstance(IUnknown *outer,REFIID iid,void **out) override {
         if(outer)return CLASS_E_NOAGGREGATION;
-        IUnknown *object=nullptr;if(thumbnail)object=static_cast<IThumbnailProvider*>(new(std::nothrow) Thumbnail);else object=static_cast<IPersistFile*>(new(std::nothrow) Icon);if(!object)return E_OUTOFMEMORY;
+        IUnknown *object=nullptr;
+        if(type==CLSID_OpenSelection)object=static_cast<IDropTarget*>(new(std::nothrow) OpenSelection);
+        else if(type==CLSID_MediaThumbnail)object=static_cast<IThumbnailProvider*>(new(std::nothrow) Thumbnail);
+        else object=static_cast<IPersistFile*>(new(std::nothrow) Icon);
+        if(!object)return E_OUTOFMEMORY;
         HRESULT hr=object->QueryInterface(iid,out);object->Release();return hr;
     }
     HRESULT STDMETHODCALLTYPE LockServer(BOOL lock) override{if(lock)++objects;else --objects;return S_OK;}
 };
 extern "C" __declspec(dllexport) HRESULT __stdcall DllGetClassObject(REFCLSID clsid,REFIID iid,void **out){
-    if(clsid!=CLSID_MediaIcon&&clsid!=CLSID_MediaThumbnail)return CLASS_E_CLASSNOTAVAILABLE;
-    Factory *f=new(std::nothrow) Factory(clsid==CLSID_MediaThumbnail);if(!f)return E_OUTOFMEMORY;
+    if(clsid!=CLSID_MediaIcon && clsid!=CLSID_MediaThumbnail && clsid!=CLSID_OpenSelection)return CLASS_E_CLASSNOTAVAILABLE;
+    Factory *f=new(std::nothrow) Factory(clsid);if(!f)return E_OUTOFMEMORY;
     HRESULT hr=f->QueryInterface(iid,out);f->Release();return hr;
 }
 extern "C" __declspec(dllexport) HRESULT __stdcall DllCanUnloadNow(){return objects==0?S_OK:S_FALSE;}

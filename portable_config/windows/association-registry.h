@@ -38,7 +38,17 @@ public:
     void dword(const std::wstring& path,const wchar_t* name,DWORD value){ensure(path,name,REG_DWORD,reinterpret_cast<BYTE*>(&value),sizeof(value));}
     Result apply(const Policy& policy,const std::filesystem::path& directory){
         auto root=directory.parent_path().parent_path();auto command=L"\""+(root/L"umv.exe").wstring()+L"\" -- \"%1\"";
-        for(const auto& id:policy.accepted){auto base=L"Software\\Classes\\"+id;text(base+L"\\shell\\open\\command",L"",command);text(base+L"\\DefaultIcon",L"",L"%1");text(base+L"\\shellex\\IconHandler",L"",policy.icon);}
+        const auto selectionServer=L"Software\\Classes\\CLSID\\"+policy.openSelection+L"\\InprocServer32";
+        text(selectionServer,L"",(directory/policy.iconProvider).wstring());
+        text(selectionServer,L"ThreadingModel",L"Apartment");
+        for(const auto& id:policy.accepted){
+            auto base=L"Software\\Classes\\"+id;
+            text(base+L"\\shell\\open\\command",L"",command);
+            text(base+L"\\shell\\open",L"MultiSelectModel",L"Player");
+            text(base+L"\\shell\\open\\DropTarget",L"CLSID",policy.openSelection);
+            text(base+L"\\DefaultIcon",L"",L"%1");
+            text(base+L"\\shellex\\IconHandler",L"",policy.icon);
+        }
         const std::wstring capabilities=L"Software\\mpv-viewer\\Capabilities";
         text(L"Software\\RegisteredApplications",L"通用媒体视听器",capabilities);text(capabilities,L"ApplicationName",L"通用媒体视听器");text(capabilities,L"ApplicationDescription",L"Universal Media Viewer (UMV)");
         HKEY registered=nullptr;

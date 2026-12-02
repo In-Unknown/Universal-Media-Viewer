@@ -4,6 +4,7 @@ local source=assert(loadfile(mp.find_config_file('script-modules/viewer-media-so
 local discover=assert(loadfile(mp.find_config_file('script-modules/viewer-source-playlist.lua')))()
 local helper=mp.find_config_file('windows/explorer-order.exe')
 local busy=false
+local stop_discovery
 local scan,flat_root,flat_scope
 local generation=0
 local directory_policy=mp.get_property('options/autocreate-playlist','same')
@@ -57,6 +58,7 @@ mp.register_script_message('toggle-flatten',function(scope)
     if scope~=nil and scope~='' and scope~='current' and scope~='parent' then return end
     local active=mp.get_property_native('user-data/viewer/flatten-folders',false)
     local selected=mp.get_property_native('user-data/viewer/flatten-scope','current')
+    stop_discovery()
     local enable=not active or (scope~=nil and scope~='' and scope~=selected)
     scope=(scope=='parent') and 'parent' or 'current'
     cancel_scan()
@@ -147,52 +149,61 @@ mp.register_script_message('toggle-flatten',function(scope)
     end)
 end)
 
--- Resolve the original directory before TIFF/PSD/NCM adapters replace input.
--- Retain the resulting snapshot during navigation; querying on every file would
--- add startup latency and could reorder a playlist while the user is browsing.
-local pending
+-- Only the playlist owner expands the original filename. Let the native VO
+-- present first; directory size and Explorer response time cannot gate decoding.
+local pending,start_scan
+stop_discovery=function()
+    start_scan=nil
+    if pending then pending();pending=nil end
+    mp.set_property_native('user-data/viewer/playlist-discovery-pending',false)
+end
 mp.add_hook('on_load',7,function()
+    stop_discovery()
     if scan and not busy then cancel_scan() end
-    local opening=normalized(source.path(mp.get_property('path','')))
+    local path=source.path(mp.get_property('path',''))
+    local opening=normalized(path)
     if flat_root and (not opening or opening:sub(1,#flat_root+1)~=flat_root..'/') then
         flat_root=nil;flat_scope=nil
         mp.set_property_native('user-data/viewer/flatten-scope','')
         mp.set_property_native('user-data/viewer/flatten-root','')
         mp.set_property_native('user-data/viewer/flatten-folders',false)
     end
-    if flat_root then return end
-    if pending then pending();pending=nil end
+    if flat_root or not opening or mp.get_property_number('playlist-count')~=1 then return end
     local policy=mp.get_property('options/autocreate-playlist','no')
-    if policy=='same' or policy=='filter' then directory_policy=policy end
     if policy~='same' and policy~='filter' then return end
-    local path=source.path(mp.get_property('path',''))
-    local list=mp.get_property_native('playlist',{})
-    local stat=not path:match('^%a[%w+.-]*://') and utils.file_info(path)
-    if not stat or not stat.is_file or not source.kind(path) or #list~=1
-        or list[1]['playlist-path'] or normalized(source.path(list[1].filename))~=normalized(path) then return end
-    -- Directory/Explorer discovery is independent of decoding the selected
-    -- file. Suppress mpv's competing scan, then populate the same playlist
-    -- asynchronously without holding the first frame behind the Shell helper.
+    directory_policy=policy
+    local entry=mp.get_property_native('playlist/0') or {}
+    if not entry.id or entry['playlist-path'] or not source.kind(path) then return end
     mp.set_property('file-local-options/autocreate-playlist','no')
     mp.set_property_native('user-data/viewer/playlist-discovery-pending',true)
-    local finished,job,timer=false,nil,nil
-    local function finish(view,cancel,discard)
-        if finished then return end
-        finished=true;pending=nil
-        if timer then timer:kill() end
-        if job and cancel then mp.abort_async_command(job) end
-        if not discard and normalized(mp.get_property('path'))==normalized(path) then
-            discover(source,path,view,policy)
+    start_scan=function()
+        local job,timer,cancel_work
+        local live=true
+        pending=function()
+            live=false
+            if job then mp.abort_async_command(job) end
+            if timer then timer:kill() end
+            if cancel_work then cancel_work() end
         end
-        mp.set_property_native('user-data/viewer/playlist-discovery-pending',false)
+        local function begin(view)
+            if not live or cancel_work then return end
+            if timer then timer:kill();timer=nil end
+            cancel_work=discover(source,path,view,policy,entry.id,function()
+                pending=nil
+                mp.set_property_native('user-data/viewer/playlist-discovery-pending',false)
+            end)
+        end
+        if not helper then begin();return end
+        timer=mp.add_timeout(.5,function() if job then mp.abort_async_command(job) end;begin() end)
+        job=mp.command_native_async({name='subprocess',playback_only=false,capture_stdout=true,capture_stderr=true,
+            args={helper,path}},function(ok,result)
+            job=nil
+            begin(ok and result and result.status==0 and utils.parse_json(result.stdout or '') or nil)
+        end)
     end
-    pending=function() finish(nil,true,true) end
-    if not helper then finish();return end
-    timer=mp.add_timeout(.5,function() finish(nil,true) end)
-    job=mp.command_native_async({name='subprocess',playback_only=false,capture_stdout=true,capture_stderr=true,
-        args={helper,path}},function(ok,result)
-        local view=ok and result and result.status==0 and utils.parse_json(result.stdout or '') or nil
-        finish(view)
-    end)
 end)
-mp.register_event('shutdown',function() cancel_scan();if pending then pending() end end)
+mp.register_event('playback-restart',function()
+    local run=start_scan;start_scan=nil
+    if run then run() end
+end)
+mp.register_event('shutdown',function() cancel_scan();stop_discovery() end)

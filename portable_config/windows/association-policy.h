@@ -23,7 +23,7 @@ inline std::set<std::wstring> strings(cJSON* json,const char* key){auto array=cJ
 struct Policy {
     std::map<std::wstring,std::wstring> formats;
     std::set<std::wstring> accepted,nativeImages;
-    std::wstring progId,icon,thumbnail,thumbnailInterface,nativeThumbnail,svgThumbnail,svgPath;
+    std::wstring progId,icon,thumbnail,thumbnailInterface,nativeThumbnail,svgThumbnail,svgPath,iconProvider,openSelection;
     static Policy load(const std::filesystem::path& directory){
         auto formats=readJson(directory/L"media-formats.json"),rules=readJson(directory/L"shell-policy.json");Policy p;
         for(const auto& kind:{"image","video","audio"}){
@@ -35,7 +35,7 @@ struct Policy {
         if(p.formats.empty())throw std::runtime_error("Empty media format manifest");
         p.progId=string(rules.get(),"progId");p.accepted=strings(rules.get(),"acceptedProgIds");p.nativeImages=strings(rules.get(),"nativeImageExtensions");
         p.icon=string(rules.get(),"iconHandler");p.thumbnail=string(rules.get(),"thumbnailHandler");p.thumbnailInterface=string(rules.get(),"thumbnailInterface");
-        p.nativeThumbnail=string(rules.get(),"nativeImageThumbnailHandler");p.svgThumbnail=string(rules.get(),"svgThumbnailHandler");p.svgPath=string(rules.get(),"svgProviderPath");return p;
+        p.nativeThumbnail=string(rules.get(),"nativeImageThumbnailHandler");p.svgThumbnail=string(rules.get(),"svgThumbnailHandler");p.svgPath=string(rules.get(),"svgProviderPath");p.iconProvider=string(rules.get(),"iconProviderPath");p.openSelection=string(rules.get(),"openSelection");return p;
     }
     std::wstring thumbnailFor(const std::wstring& ext,const std::wstring& kind,const std::filesystem::path& directory)const{
         if(kind==L"image"&&nativeImages.count(ext))return nativeThumbnail;

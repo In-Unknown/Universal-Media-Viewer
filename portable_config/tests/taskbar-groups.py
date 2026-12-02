@@ -77,6 +77,9 @@ if named:
         for name in names:shutil.copyfile(files[kind],out/name)
         files[kind]=out/names[0];second_files[kind]=out/names[1]
 report={};tiles=[]
+def group_resource(kind):
+    resource={'video':101,'audio':102,'image':103}[kind]
+    return str(ROOT/'portable_config/windows/viewer-taskbar-group-v3.dll')+',-'+str(resource)
 def state(p):return p.prop('user-data/viewer/taskbar-thumbnail') or {}
 def wait_kind(p,kind):
     return p.wait(lambda:state(p) if state(p).get('kind')==kind and state(p).get('family_id')=='mpv.Viewer.'+kind.title() else None)
@@ -95,7 +98,7 @@ def taskbar_capture(name):
 def taskbar_pressure():
     # Tiny native windows create taskbar width pressure without extra decoders.
     # Their independent test identities never enter the media-name aggregation.
-    helper=c.CDLL(str(ROOT/'portable_config/windows/viewer-taskbar-group-v2.dll'))
+    helper=c.CDLL(str(ROOT/'portable_config/windows/viewer-taskbar-group-v3.dll'))
     helper.viewer_taskbar_identity.argtypes=[wt.HWND,c.c_int,wt.LPCWSTR]
     u.CreateWindowExW.argtypes=[wt.DWORD,wt.LPCWSTR,wt.LPCWSTR,wt.DWORD,c.c_int,c.c_int,c.c_int,c.c_int,wt.HWND,c.c_void_p,c.c_void_p,c.c_void_p]
     u.CreateWindowExW.restype=wt.HWND
@@ -125,7 +128,7 @@ with ExitStack() as stack:
         p=stack.enter_context(Player(out/(kind+'-1')));players[kind]=[p]
         p.cmd('loadfile',str(path));p.wait(lambda:state(p).get('kind')==kind and state(p).get('source') in ['content','cover'])
         v=wait_kind(p,kind)
-        actual=properties(window(p.proc.pid));assert actual['app_id'].startswith('mpv.Viewer.'+kind.title()+'.Names.'),actual
+        actual=properties(window(p.proc.pid));assert actual['app_id']=='mpv.Viewer.'+kind.title(),actual
         solo[kind]=(shown_icon(window(p.proc.pid),0),shown_icon(window(p.proc.pid),1))
     report['singletons']={k:properties(window(v[0].proc.pid)) for k,v in players.items()}
     for kind,path in files.items():
@@ -133,8 +136,8 @@ with ExitStack() as stack:
         for member in players[kind]:
             v=wait_kind(member,kind)
             actual=properties(window(member.proc.pid))
-            assert actual['app_id'].startswith('mpv.Viewer.'+kind.title()+'.Names.'),actual
-            assert actual['icon']==str(ROOT/'portable_config/icons/groups'/(kind+'.ico')).replace('/','\\')+',0',actual
+            assert actual['app_id']=='mpv.Viewer.'+kind.title(),actual
+            assert actual['icon']==group_resource(kind),actual
             assert actual['command'] and actual['name']
             for index,label in [(0,'small'),(1,'large')]:
                 size=v[label+'_size'];handle=shown_icon(window(member.proc.pid),index)
@@ -173,7 +176,7 @@ with ExitStack() as stack:
     # The extension says video, but actual audio-only streams must join Audio.
     changing=players['video'][1];changing.cmd('loadfile',str(audio_mp4))
     wait_kind(changing,'audio')
-    assert properties(window(changing.proc.pid))['app_id'].startswith('mpv.Viewer.Audio.Names.')
+    assert properties(window(changing.proc.pid))['app_id']=='mpv.Viewer.Audio'
     if named:
         wait_names(players['video'][0],files['video'].name)
         wait_names(players['audio'][0],files['audio'].name+'、'+second_files['audio'].name+'、'+audio_mp4.name+'等音频')
@@ -185,7 +188,7 @@ with ExitStack() as stack:
     for kind,members in players.items():
         p=members[0];v=wait_kind(p,kind)
         assert v['source'] in ['content','cover']
-        assert properties(window(p.proc.pid))['icon'].endswith(kind+'.ico,0')
+        assert properties(window(p.proc.pid))['icon']==group_resource(kind)
         assert tuple(shown_icon(window(p.proc.pid),i) for i in [0,1])==solo[kind],kind
         if named:wait_names(p,files[kind].name)
     report['restored']={k:state(v[0]) for k,v in players.items()}

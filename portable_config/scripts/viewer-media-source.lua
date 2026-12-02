@@ -2,7 +2,6 @@
 -- mpv path/playlist identity continue to refer to the user's original file.
 local utils=require 'mp.utils'
 local source=assert(loadfile(mp.find_config_file('script-modules/viewer-media-source.lua')))()
-local discover=assert(loadfile(mp.find_config_file('script-modules/viewer-source-playlist.lua')))()
 source.register_extensions()
 local helper=mp.find_config_file('windows/media-source.exe')
 local paths=assert(loadfile(mp.find_config_file('script-modules/viewer-paths.lua')))()
@@ -51,7 +50,6 @@ mp.add_hook('on_load',9,function(hook)
     if mp.get_property_native('user-data/viewer/image-stream',{}).active then return end
     local path=source.path(mp.get_property('path',''))
     if not source.adapted(path) then return end
-    discover(source,path)
     hook:defer()
     start(function(err)
         if token==generation then

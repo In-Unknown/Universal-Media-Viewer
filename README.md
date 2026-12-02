@@ -4,12 +4,12 @@ UMV 是一款 Windows x64 看图、看视频和听音乐的软件。用滚轮放
 
 ## 下载与安装
 
-| Windows x64 · v0.3.0 | 如何开始 |
+| Windows x64 · v0.3.1 | 如何开始 |
 | --- | --- |
 | **[下载安装版（EXE）][setup]** | 运行中文向导，选择安装位置。安装完成后从开始菜单打开「通用媒体视听器」，或直接双击已关联的媒体文件。 |
 | **[下载便携版（ZIP）][portable]** | 将整个压缩包解压到自己有写入权限的文件夹，再运行里面的 `umv.exe`。 |
 
-[查看最新版本][latest] · [v0.3.0 更新说明][release] · [下载 SHA-256 校验文件][sums]
+[查看最新版本][latest] · [v0.3.1 更新说明][release] · [下载 SHA-256 校验文件][sums]
 
 安装版需要管理员权限来注册资源管理器缩略图服务。想沿用原来的默认播放器，可以在向导中取消文件关联维护；便携版首次启动也会启用关联维护。若 Windows 提示选择默认应用，可在「设置 → 应用 → 默认应用」中选择 UMV。
 
@@ -71,17 +71,17 @@ UMV 基于 mpv。播放器核心和 UMV 对核心的修改都在仓库中，窗�
 | [`native/mpv/`](native/mpv/BUILD.md) | 核心构建环境、依赖版本和运行时验证流程。 |
 | [`release/`](release/README.md) | 打包脚本、安装向导、程序图标和发布流程。 |
 
-可以克隆仓库，或下载 [v0.3.0 源码包][source]。在 Windows 构建机上按[核心构建指南](native/mpv/BUILD.md)和[发布指南](release/README.md)准备依赖后，从仓库根目录运行：
+可以克隆仓库，或下载 [v0.3.1 源码包][source]。在 Windows 构建机上按[核心构建指南](native/mpv/BUILD.md)和[发布指南](release/README.md)准备依赖后，从仓库根目录运行：
 
 ```powershell
-python release/build_release.py --version 0.3.0
+python release/build_release.py --version 0.3.1
 ```
 
 构建中间产物在 `build/`。最终的便携 ZIP、安装 EXE、源码 ZIP 和 `SHA256SUMS.txt` 在 `release/dist/`。发布脚本支持将已验证的产物上传到 GitHub Releases。程序图标的 SVG 源文件及版本轮换规则见[发布指南](release/README.md)。核心与随附第三方组件的版权及许可证保存在对应源码或运行包内。
 
-[setup]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.0/umv-0.3.0-windows-x64-setup.exe
-[portable]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.0/umv-0.3.0-windows-x64-portable.zip
+[setup]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.1/umv-0.3.1-windows-x64-setup.exe
+[portable]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.1/umv-0.3.1-windows-x64-portable.zip
 [latest]: https://github.com/In-Unknown/mpv-viewer/releases/latest
-[release]: https://github.com/In-Unknown/mpv-viewer/releases/tag/v0.3.0
-[sums]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.0/SHA256SUMS.txt
-[source]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.0/umv-0.3.0-source.zip
+[release]: https://github.com/In-Unknown/mpv-viewer/releases/tag/v0.3.1
+[sums]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.1/SHA256SUMS.txt
+[source]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.1/umv-0.3.1-source.zip
