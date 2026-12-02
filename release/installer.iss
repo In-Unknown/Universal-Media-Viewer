@@ -49,13 +49,6 @@ Name: "{autoprograms}\通用媒体视听器"; Filename: "{app}\umv.exe"; IconFil
 [Tasks]
 Name: "maintainassociations"; Description: "将支持的媒体格式设为默认由通用媒体视听器打开，并在登录后持续维护关联"; GroupDescription: "文件关联："
 
-[UninstallRun]
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\portable_config\windows\install-association-guard.ps1"" -DisableAllUsers"; Flags: runhidden waituntilterminated
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\portable_config\windows\uninstall-runtime.ps1"""; Flags: runhidden waituntilterminated
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\portable_config\windows\install-media-source.ps1"" -Restore"; Flags: runhidden waituntilterminated
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\portable_config\windows\install-shell.ps1"" -Restore"; Flags: runhidden waituntilterminated
-Filename: "{sys}\WindowsPowerShell\v1.0\powershell.exe"; Parameters: "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File ""{app}\portable_config\windows\uninstall-explorer.ps1"""; Flags: runhidden waituntilterminated
-
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\portable_config\cache"
 Type: filesandordirs; Name: "{app}\portable_config\watch_later"
@@ -64,6 +57,7 @@ Type: files; Name: "{app}\portable_config\windows\media-source-shell-state.json"
 Type: files; Name: "{app}\portable_config\windows\installation-mode.flag"
 
 #include "installer-media.iss"
+#include "installer-uninstall.iss"
 
 [Code]
 procedure CurStepChanged(CurStep: TSetupStep);

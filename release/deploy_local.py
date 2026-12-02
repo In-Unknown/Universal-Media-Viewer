@@ -28,7 +28,7 @@ def command(code):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--version', default='0.3.1')
+    parser.add_argument('--version', default='0.3.2')
     parser.add_argument('--existing-package', action='store_true', help='Deploy an already built, verified package')
     args = parser.parse_args()
     import re
