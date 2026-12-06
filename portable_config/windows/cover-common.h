@@ -20,7 +20,7 @@ inline std::wstring cache(){return (viewer_paths::cacheRoot()/L"covers-v2").wstr
 inline bool exists(const std::wstring &p){return GetFileAttributesW(p.c_str())!=INVALID_FILE_ATTRIBUTES;}
 inline ULONGLONG now(){FILETIME t;GetSystemTimeAsFileTime(&t);return (ULONGLONG(t.dwHighDateTime)<<32)|t.dwLowDateTime;}
 inline double age(const std::wstring &p){WIN32_FILE_ATTRIBUTE_DATA a;if(!GetFileAttributesExW(p.c_str(),GetFileExInfoStandard,&a))return 1e12;auto t=(ULONGLONG(a.ftLastWriteTime.dwHighDateTime)<<32)|a.ftLastWriteTime.dwLowDateTime;return double(now()-t)/1e7;}
-inline std::wstring key(const std::wstring &file){
+inline std::wstring key(const std::wstring &file,std::string *prefix=nullptr){
     if(viewer_paths::internal(file))return L"";
     wchar_t full[32768];DWORD n=GetFullPathNameW(file.c_str(),32768,full,nullptr);if(!n||n>=32768)return L"";
     WIN32_FILE_ATTRIBUTE_DATA a;if(!GetFileAttributesExW(full,GetFileExInfoStandard,&a)||(a.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY))return L"";
@@ -29,6 +29,7 @@ inline std::wstring key(const std::wstring &file){
     if(source==INVALID_HANDLE_VALUE)return L"";
     bool read=ReadFile(source,head,sizeof(head),&headSize,nullptr)!=0;CloseHandle(source);
     if(!read)return L"";
+    if(prefix)prefix->assign(reinterpret_cast<const char*>(head),headSize);
     CharLowerBuffW(full,n);std::wstring text=L"internal-content-v5|";text+=full;text+=L"|"+std::to_wstring(a.nFileSizeHigh)+L"|"+std::to_wstring(a.nFileSizeLow)+L"|"+std::to_wstring(a.ftLastWriteTime.dwHighDateTime)+L"|"+std::to_wstring(a.ftLastWriteTime.dwLowDateTime);
     BCRYPT_ALG_HANDLE algorithm=nullptr;BYTE digest[32];
     if(BCryptOpenAlgorithmProvider(&algorithm,BCRYPT_SHA256_ALGORITHM,nullptr,0)<0)return L"";

@@ -1,10 +1,12 @@
 # 滚动 UI 项目记忆
 
+收到功能需求、正常行为说明或缺陷反馈时，先主动核对[UMV 正常功能与回归检查表](.docs/functional-baseline.md)。已有条目就沿用编号并补足通过条件；缺项就在对应功能旁写清操作和预期结果，同次更新实测状态。具体遵循[功能表维护约定](.cursor/rules/functional-baseline.mdc)。
+
 ## 源码与本机运行版
 
 源码、Git 和构建输出位于 `C:\D\01-Projects\02-PersonalDev\UMV`。
-本机实际运行版位于 `C:\Apps\umv-<版本号>`，当前版本为 0.2.1。
-只在源码目录修改。完成修改后运行 `python release/deploy_local.py --version 0.2.1`，
+本机实际运行版位于 `C:\Apps\umv-<版本号>`，当前部署版本以 `release/local-deployment.json` 为准。
+只在源码目录修改。完成运行时修改后运行 `python release/deploy_local.py --version <版本号>`，
 从源码生成便携包，停止旧版并撤销旧关联，清空运行目录，再解压新包、注册初始化并启动。
 用户明确要求清空设置、播放记录和缓存，只有特定要求保留时才保留。
 不得直接修补运行目录中的脚本或二进制。部署状态保存在忽略跟踪的 `release/local-deployment.json`。

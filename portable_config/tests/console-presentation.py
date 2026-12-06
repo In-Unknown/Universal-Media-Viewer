@@ -17,10 +17,12 @@ with Player(out,geometry='1600x1100+20+20',isolate_input=True,extra_args=[
  def visible_text():
   return '\n'.join(row['text'] for row in (p.prop('user-data/viewer/console-layout') or {}).get('logs',[]))
  type_line('')
+ diagnostic = "[vo/gpu-next/d3d11] Failed to query swap chain's output information"
+ p.cmd('script-message-to','console','log',json.dumps(dict(log_id='commands>',text=diagnostic)))
  p.wait(lambda:'无法查询交换链' in visible_text())
  # Both streamed log and complete-buffer replacement share the translation path.
  p.cmd('script-message-to','console','set-log','commands>',json.dumps([
-  "[vo/gpu-next/d3d11] Failed to query swap chain's output information",
+  diagnostic,
   '[cplayer] Displaying cover art. Use --no-audio-display to prevent this.']))
  p.wait(lambda:'正在显示音频封面' in visible_text())
  type_line('help seek');p.cmd('keypress','ENTER')

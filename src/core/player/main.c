@@ -82,6 +82,11 @@ static const char def_config[] =
 
 #if HAVE_WIN32_DESKTOP
 #include "osdep/w32_register.h"
+#include "osdep/win32/viewer_standby.h"
+#endif
+
+#if HAVE_D3D11
+#include "video/out/d3d11/context.h"
 #endif
 
 #if HAVE_COCOA
@@ -184,6 +189,9 @@ void mp_destroy(struct MPContext *mpctx)
 
     uninit_audio_out(mpctx);
     uninit_video_out(mpctx);
+#if HAVE_D3D11
+    ra_d3d11_finish_startup(mpctx->global);
+#endif
 
     // If it's still set here, it's an error.
     encode_lavc_free(mpctx->encode_lavc_ctx);
@@ -406,7 +414,7 @@ int mp_initialize(struct MPContext *mpctx, char **options)
 
     check_library_versions(mp_null_log, 0);
 
-    if (!mpctx->playlist->num_entries && !opts->player_idle_mode &&
+    if (!mpctx->standby && !mpctx->playlist->num_entries && !opts->player_idle_mode &&
         options)
     {
         // nothing to play
@@ -416,6 +424,25 @@ int mp_initialize(struct MPContext *mpctx, char **options)
     }
 
     MP_STATS(mpctx, "start init");
+
+#if HAVE_WIN32_DESKTOP
+    if (mpctx->standby) {
+        if (!opts->vo->viewer_scenes || !opts->force_vo)
+            return 1;
+        osd_prepare_renderers(mpctx->osd);
+        if (!mp_prepare_video_out(mpctx))
+            return 1;
+        char *path = viewer_wait_for_open(mpctx->standby);
+        if (!path)
+            return 1;
+        playlist_append_file(mpctx->playlist, path);
+    }
+#endif
+
+#if HAVE_D3D11
+    if (mpctx->is_cli && !mpctx->video_out && opts->force_vo && mpctx->playlist->num_entries)
+        ra_d3d11_prepare_startup(mpctx->global, opts);
+#endif
 
 #if HAVE_COCOA
     mpv_handle *ctx = mp_new_client(mpctx->clients, "mac");
@@ -460,6 +487,17 @@ int mpv_main(int argc, char *argv[])
         return 1;
 
     mpctx->is_cli = true;
+
+#if HAVE_WIN32_DESKTOP
+    if (argc > 1 && !strncmp(argv[argc-1], "--umv-standby=", 14)) {
+        mpctx->standby = viewer_standby_parse(mpctx, argv[argc-1] + 14);
+        if (!mpctx->standby) {
+            mp_destroy(mpctx);
+            return 1;
+        }
+        argv[--argc] = NULL;
+    }
+#endif
 
     char **options = argv && argv[0] ? argv + 1 : NULL; // skips program name
     int r = mp_initialize(mpctx, options);

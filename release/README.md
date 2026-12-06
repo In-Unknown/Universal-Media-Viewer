@@ -1,7 +1,7 @@
 # Windows 发布包
 
-本机源码、Git 和构建输出统一位于 `C:\D\01-Projects\02-PersonalDev\UMV`，实际运行目录为 `C:\Apps\umv-0.3.2`。
-每次修改从源码目录执行 `python release/deploy_local.py --version 0.3.2`。脚本构建便携包并验证 SHA-256，停止旧运行进程、恢复旧关联、清空运行目录，从新 ZIP 解压后重新注册并执行首次启动。按用户要求清空用户设置、播放记录和缓存。版本升级时更换版本参数，脚本从 `release/local-deployment.json` 读取旧运行目录。
+本机源码、Git 和构建输出统一位于 `C:\D\01-Projects\02-PersonalDev\UMV`，实际运行目录为 `C:\Apps\umv-0.3.3`。
+每次修改从源码目录执行 `python release/deploy_local.py --version 0.3.3`。脚本构建便携包并验证 SHA-256，停止旧运行进程、恢复旧关联、清空运行目录，从新 ZIP 解压后重新注册并执行首次启动。按用户要求清空用户设置、播放记录和缓存。版本升级时更换版本参数，脚本从 `release/local-deployment.json` 读取旧运行目录。
 发布入口先从 `src/core/` 增量编译核心，源码或产物改变时重新验证，再从 `build/runtime/` 打包。其他原生辅助组件的改动仍需运行各自构建脚本。`--existing-package` 只用于部署已构建且校验通过的包。
 
 程序图标按 `release/assets/app-icons/` 的编号 SVG 轮换：当前功能版本使用 `01.svg`，维修版本沿用。`build_app_icon.py` 生成多尺寸 ICO 并更新 `umv.exe` 图标资源；安装向导和开始菜单快捷方式使用同一 ICO。发布前会核对这三者与选中 SVG 的一致性。
@@ -41,6 +41,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File portable_config/windows/ensu
 版本、当前提交和哈希记录在包内。正式上传前按 `native/mpv/BUILD.md` 重新构建、运行验证和部署原生运行时，再提交全部源码改动（核心运行时不纳入 Git）；上传门槛会核对当前 EXE、DLL 与验证记录。发布脚本拒绝从未提交的工作树或未经验证的运行时上传。重建已有文件需加 `--force`。
 
 ## 上传 GitHub Release
+
+上传成功后脚本记录 GitHub 返回的资产 SHA-256。本机从同一便携包完成替换、注册并启动后，自动删除本地便携 ZIP、安装 EXE、源码 ZIP 和内容仍匹配的校验文件。已部署的同一构建在上传完成后也会执行清理。仅本地修复或同版本号但哈希不同的包继续保留。
+
+先上传时，随后运行 `python release/deploy_local.py --version <版本号> --existing-package` 部署刚上传的包。使用自定义输出目录时，两步传入相同的 `--output`。
 
 使用具有该仓库 Releases 写入权限的 `GITHUB_TOKEN`、`GH_TOKEN`，或已经授权的本机 Git 凭据管理器，然后运行：
 

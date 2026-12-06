@@ -16,6 +16,8 @@
  */
 
 #include "common/msg.h"
+#include "common/global.h"
+#include "osdep/threads.h"
 #include "options/m_config.h"
 #include "osdep/timer.h"
 #include "osdep/windows_utils.h"
@@ -150,6 +152,11 @@ done:
     return tex;
 }
 
+static HWND display_window(struct ra_ctx *ctx)
+{
+    return ctx->opts.composition ? NULL : vo_w32_hwnd(ctx->vo);
+}
+
 int ra_d3d11_viewer_resize(struct ra_ctx *ctx, int width, int height)
 {
     if (!viewer_scene_enabled(ctx->vo->global)) return 0;
@@ -158,7 +165,8 @@ int ra_d3d11_viewer_resize(struct ra_ctx *ctx, int width, int height)
     if (FAILED(IDXGISwapChain_GetDesc(p->swapchain, &desc))) return -1;
     if (desc.BufferDesc.Width == width && desc.BufferDesc.Height == height) return 0;
     struct d3d11_swapchain_opts opts = {
-        .window=NULL, .width=width, .height=height,
+        .window = display_window(ctx), .composition = true,
+        .width=width, .height=height,
         .format=p->opts->output_format, .color_space=p->opts->color_space,
         .configured_csp=&p->swapchain_csp, .flip=true,
         .length=ctx->vo->opts->swapchain_depth+1, .usage=desc.BufferUsage,
@@ -205,8 +213,9 @@ static int d3d11_color_depth(struct ra_swapchain *sw)
 {
     struct priv *p = sw->priv;
 
-    DXGI_OUTPUT_DESC1 desc1;
-    if (!mp_dxgi_output_desc_from_swapchain(&p->dxgi_ctx, p->swapchain, &desc1))
+    DXGI_OUTPUT_DESC1 desc1 = {0};
+    HWND window = display_window(sw->ctx);
+    if (window && !mp_dxgi_output_desc_from_hwnd(&p->dxgi_ctx, window, &desc1))
         desc1.BitsPerColor = 0;
 
     DXGI_SWAP_CHAIN_DESC desc;
@@ -544,6 +553,77 @@ static const struct ra_swapchain_fns d3d11_swapchain = {
     .get_vsync    = d3d11_get_vsync,
 };
 
+struct d3d11_startup_device {
+    struct mp_log *log;
+    mp_thread thread;
+    struct d3d11_device_opts options;
+    ID3D11Device *device;
+};
+
+static struct d3d11_device_opts device_options(const struct d3d11_opts *opts,
+                                               bool debug, int depth)
+{
+    return (struct d3d11_device_opts){
+        .debug = debug, .allow_warp = opts->warp != 0, .force_warp = opts->warp == 1,
+        .max_feature_level = opts->feature_level, .max_frame_latency = depth,
+        .adapter_name = opts->adapter_name,
+    };
+}
+
+static MP_THREAD_VOID prepare_device(void *arg)
+{
+    struct d3d11_startup_device *job = arg;
+    mp_d3d11_create_present_device(job->log, &job->options, &job->device);
+    MP_THREAD_RETURN();
+}
+
+void ra_d3d11_prepare_startup(struct mpv_global *global, struct MPOpts *opts)
+{
+    struct ra_ctx_opts *ra = opts->ra_ctx_opts;
+    if (!opts->vo->viewer_scenes || !opts->vo->video_driver_list ||
+        !bstr_equals0(bstr0(opts->vo->video_driver_list[0].name), "gpu-next") ||
+        !ra->context_type_list ||
+        !bstr_equals0(bstr0(ra->context_type_list[0].name), "d3d11") ||
+        (ra->context_list && !bstr_equals0(bstr0(ra->context_list[0].name), "d3d11")))
+        return;
+
+    struct d3d11_startup_device *job = talloc_zero(NULL, struct d3d11_startup_device);
+    job->log = mp_log_new(job, global->log, "d3d11-startup");
+    job->options = device_options(opts->d3d11_opts, ra->debug, opts->vo->swapchain_depth);
+    job->options.adapter_name = talloc_strdup(job, job->options.adapter_name);
+    if (mp_thread_create(&job->thread, prepare_device, job)) {
+        talloc_free(job);
+        return;
+    }
+    global->d3d11_startup = job;
+}
+
+// Called by the VO thread on first initialization, or by the player after the
+// VO thread has stopped. No window/swapchain is created by the worker.
+static ID3D11Device *take_startup_device(struct mpv_global *global,
+                                         const struct d3d11_device_opts *want)
+{
+    struct d3d11_startup_device *job = global->d3d11_startup;
+    if (!job)
+        return NULL;
+    global->d3d11_startup = NULL;
+    mp_thread_join(job->thread);
+    ID3D11Device *device = job->device;
+    const struct d3d11_device_opts *have = &job->options;
+    if (!want || have->debug != want->debug || have->allow_warp != want->allow_warp ||
+        have->force_warp != want->force_warp || have->max_feature_level != want->max_feature_level ||
+        have->max_frame_latency != want->max_frame_latency ||
+        !bstr_equals(bstr0(have->adapter_name), bstr0(want->adapter_name)))
+        SAFE_RELEASE(device);
+    talloc_free(job);
+    return device;
+}
+
+void ra_d3d11_finish_startup(struct mpv_global *global)
+{
+    take_startup_device(global, NULL);
+}
+
 static bool d3d11_init(struct ra_ctx *ctx)
 {
     struct priv *p = ctx->priv = talloc_zero(ctx, struct priv);
@@ -562,15 +642,10 @@ static bool d3d11_init(struct ra_ctx *ctx)
     sw->ctx = ctx;
     sw->fns = &d3d11_swapchain;
 
-    struct d3d11_device_opts dopts = {
-        .debug = ctx->opts.debug,
-        .allow_warp = p->opts->warp != 0,
-        .force_warp = p->opts->warp == 1,
-        .max_feature_level = p->opts->feature_level,
-        .max_frame_latency = ctx->vo->opts->swapchain_depth,
-        .adapter_name = p->opts->adapter_name,
-    };
-    if (!mp_d3d11_create_present_device(ctx->log, &dopts, &p->device))
+    struct d3d11_device_opts dopts = device_options(p->opts, ctx->opts.debug,
+                                                    ctx->vo->opts->swapchain_depth);
+    p->device = take_startup_device(ctx->global, &dopts);
+    if (!p->device && !mp_d3d11_create_present_device(ctx->log, &dopts, &p->device))
         goto error;
 
     if (!spirv_compiler_init(ctx))
@@ -597,7 +672,8 @@ static bool d3d11_init(struct ra_ctx *ctx)
     }
 
     struct d3d11_swapchain_opts scopts = {
-        .window = (ctx->opts.composition || viewer_scene_enabled(ctx->vo->global)) ? NULL : vo_w32_hwnd(ctx->vo),
+        .window = display_window(ctx),
+        .composition = ctx->opts.composition || viewer_scene_enabled(ctx->vo->global),
         .width = ctx->vo->dwidth,
         .height = ctx->vo->dheight,
         .format = p->opts->output_format,

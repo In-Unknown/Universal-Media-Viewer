@@ -861,7 +861,13 @@ local function print_to_terminal()
     osd_msg_active = true
 end
 
+local published_command_input
 render = function()
+    local command_input = open and input_caller == 'commands' and not selectable_items
+    if command_input ~= published_command_input then
+        published_command_input = command_input
+        mp.set_property_bool('user-data/mpv/console/command-input', command_input)
+    end
     pending_update = false
 
     if terminal_output() then
@@ -2121,6 +2127,7 @@ set_active = function (active)
         open = true
         insert_mode = false
         define_key_bindings()
+        mp.flush_keybindings()
         mp.set_property_bool("user-data/mpv/console/open", true)
         ime_active = mp.get_property_bool("input-ime")
         mp.set_property_bool("input-ime", true)
@@ -2136,6 +2143,7 @@ set_active = function (active)
         unbind_mouse()
         completion_timer:kill()
         cancel_filter()
+        mp.flush_keybindings()
         mp.set_property_bool("user-data/mpv/console/open", false)
         mp.set_property_native("user-data/viewer/playlist-layout", {})
         mp.set_property_bool("input-ime", ime_active)

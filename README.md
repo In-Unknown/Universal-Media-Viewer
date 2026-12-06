@@ -4,14 +4,16 @@ UMV 是一款 Windows x64 看图、看视频和听音乐的软件。用滚轮放
 
 ## 下载与安装
 
-| Windows x64 · v0.3.2 | 如何开始 |
+| Windows x64 · v0.3.3 | 如何开始 |
 | --- | --- |
 | **[下载安装版（EXE）][setup]** | 运行中文向导，选择安装位置。安装完成后从开始菜单打开「通用媒体视听器」，或直接双击已关联的媒体文件。 |
 | **[下载便携版（ZIP）][portable]** | 将整个压缩包解压到自己有写入权限的文件夹，再运行里面的 `umv.exe`。 |
 
-[查看最新版本][latest] · [v0.3.2 更新说明][release] · [下载 SHA-256 校验文件][sums]
+[查看最新版本][latest] · [v0.3.3 更新说明][release] · [下载 SHA-256 校验文件][sums]
 
 安装版需要管理员权限来注册资源管理器缩略图服务。想沿用原来的默认播放器，可以在向导中取消文件关联维护；便携版首次启动也会启用关联维护。若 Windows 提示选择默认应用，可在「设置 → 应用 → 默认应用」中选择 UMV。
+
+安装版和便携版均关闭 Windows 的“新安装的应用也能打开这种文件”提醒，作用于本机所有用户和文件类型。便携版首次设置需要管理员授权。卸载最后一份 UMV，或删除最后一份便携版的 `umv.exe` 后，系统自动恢复先前的提醒设置。
 
 ## 看图、看视频、听音乐
 
@@ -53,13 +55,15 @@ UMV 是一款 Windows x64 看图、看视频和听音乐的软件。用滚轮放
 <summary>更多操作、依赖与卸载</summary>
 
 - `F11` 切换全屏，`Ctrl+W` 关闭窗口。按 `/` 打开命令行，输入 `help` 查看命令。
-- 便携版内含 FFmpeg 和 ffprobe。v0.3.2 安装向导在安装期间下载或复用 FFmpeg 和 ffprobe，校验 SHA-256，并显示请求地址、HTTP 状态和下载进度。
+- 便携版内含 FFmpeg 和 ffprobe。v0.3.3 安装向导在安装期间下载或复用 FFmpeg 和 ffprobe，校验 SHA-256，并显示请求地址、HTTP 状态和下载进度。
 - 文件关联维护可能覆盖后来为受管格式选择的默认应用。便携版删除主程序后，守护程序会清理仍归该目录所有的关联与自启项。
 - 安装版可从 Windows「已安装的应用」中卸载。缩略图组件被占用时，卸载器会重启资源管理器来释放文件。
 
 </details>
 
 ## 源码结构与构建
+
+开发与回测请参阅[正常功能与回归检查表](.docs/functional-baseline.md)，其中列出了各入口的操作、通过条件和最近一次验证记录。
 
 UMV 基于 mpv。播放器核心和 UMV 对核心的修改都在仓库中，窗口集成、界面脚本与发布工具分别维护。
 
@@ -71,17 +75,17 @@ UMV 基于 mpv。播放器核心和 UMV 对核心的修改都在仓库中，窗�
 | [`native/mpv/`](native/mpv/BUILD.md) | 核心构建环境、依赖版本和运行时验证流程。 |
 | [`release/`](release/README.md) | 打包脚本、安装向导、程序图标和发布流程。 |
 
-可以克隆仓库，或下载 [v0.3.2 源码包][source]。在 Windows 构建机上按[核心构建指南](native/mpv/BUILD.md)和[发布指南](release/README.md)准备依赖后，从仓库根目录运行：
+可以克隆仓库，或下载 [v0.3.3 源码包][source]。在 Windows 构建机上按[核心构建指南](native/mpv/BUILD.md)和[发布指南](release/README.md)准备依赖后，从仓库根目录运行：
 
 ```powershell
-python release/build_release.py --version 0.3.2
+python release/build_release.py --version 0.3.3
 ```
 
 构建中间产物在 `build/`。最终的便携 ZIP、安装 EXE、源码 ZIP 和 `SHA256SUMS.txt` 在 `release/dist/`。发布脚本支持将已验证的产物上传到 GitHub Releases。程序图标的 SVG 源文件及版本轮换规则见[发布指南](release/README.md)。核心与随附第三方组件的版权及许可证保存在对应源码或运行包内。
 
-[setup]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.2/umv-0.3.2-windows-x64-setup.exe
-[portable]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.2/umv-0.3.2-windows-x64-portable.zip
+[setup]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.3/umv-0.3.3-windows-x64-setup.exe
+[portable]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.3/umv-0.3.3-windows-x64-portable.zip
 [latest]: https://github.com/In-Unknown/mpv-viewer/releases/latest
-[release]: https://github.com/In-Unknown/mpv-viewer/releases/tag/v0.3.2
-[sums]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.2/SHA256SUMS.txt
-[source]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.2/umv-0.3.2-source.zip
+[release]: https://github.com/In-Unknown/mpv-viewer/releases/tag/v0.3.3
+[sums]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.3/SHA256SUMS.txt
+[source]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.3/umv-0.3.3-source.zip

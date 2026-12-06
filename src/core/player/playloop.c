@@ -1037,6 +1037,24 @@ static void handle_chapter_change(struct MPContext *mpctx)
     }
 }
 
+// Initialize the output without configuring a frame or showing a window.
+bool mp_prepare_video_out(struct MPContext *mpctx)
+{
+    if (!mpctx->video_out) {
+        struct vo_extra ex = {
+            .input_ctx = mpctx->input,
+            .osd = mpctx->osd,
+            .encode_lavc_ctx = mpctx->encode_lavc_ctx,
+            .wakeup_cb = mp_wakeup_core_cb,
+            .wakeup_ctx = mpctx,
+        };
+        mpctx->video_out = init_best_video_out(mpctx->global, &ex);
+        if (mpctx->video_out)
+            mpctx->mouse_cursor_visible = true;
+    }
+    return !!mpctx->video_out;
+}
+
 // Execute a forceful refresh of the VO window. This clears the window from
 // the previous video. It also creates/destroys the VO on demand.
 // It tries to make the change only in situations where the window is
@@ -1068,19 +1086,8 @@ int handle_force_window(struct MPContext *mpctx, bool force)
     if (mpctx->opts->force_vo != 2 && !act)
         return 0;
 
-    if (!mpctx->video_out) {
-        struct vo_extra ex = {
-            .input_ctx = mpctx->input,
-            .osd = mpctx->osd,
-            .encode_lavc_ctx = mpctx->encode_lavc_ctx,
-            .wakeup_cb = mp_wakeup_core_cb,
-            .wakeup_ctx = mpctx,
-        };
-        mpctx->video_out = init_best_video_out(mpctx->global, &ex);
-        if (!mpctx->video_out)
-            goto err;
-        mpctx->mouse_cursor_visible = true;
-    }
+    if (!mp_prepare_video_out(mpctx))
+        goto err;
 
     if (!mpctx->video_out->config_ok || force) {
         struct vo *vo = mpctx->video_out;

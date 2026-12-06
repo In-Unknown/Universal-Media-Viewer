@@ -1088,10 +1088,6 @@ void autoload_external_files(struct MPContext *mpctx, struct mp_cancel *cancel)
     if (!opts->autoload_files || strcmp(mpctx->filename, "-") == 0)
         return;
 
-    void *tmp = talloc_new(NULL);
-    struct subfn *list = find_external_files(mpctx->global, mpctx->filename, opts);
-    talloc_steal(tmp, list);
-
     // demux_edl allocates metadata track with type set to STREAM_TYPE_COUNT,
     // count this too, even though it won't have any effect on the selection.
     int sc[STREAM_TYPE_COUNT + 1] = {0};
@@ -1102,6 +1098,18 @@ void autoload_external_files(struct MPContext *mpctx, struct mp_cancel *cancel)
             sc[mpctx->tracks[n]->type]++;
     }
 
+    // Apply the track eligibility rules before scanning neighboring files.
+    struct MPOpts search = *opts;
+    if (!sc[STREAM_VIDEO] && !sc[STREAM_AUDIO])
+        search.sub_auto = -1;
+    if (!sc[STREAM_VIDEO])
+        search.audiofile_auto = -1;
+    if (sc[STREAM_VIDEO] || !sc[STREAM_AUDIO])
+        search.coverart_auto = -1;
+    if (search.sub_auto < 0 && search.audiofile_auto < 0 && search.coverart_auto < 0)
+        return;
+    struct subfn *list = find_external_files(mpctx->global, mpctx->filename, &search);
+
     for (int i = 0; list && list[i].fname; i++) {
         struct subfn *e = &list[i];
 
@@ -1110,13 +1118,6 @@ void autoload_external_files(struct MPContext *mpctx, struct mp_cancel *cancel)
             if (t->demuxer && strcmp(t->demuxer->filename, e->fname) == 0)
                 goto skip;
         }
-        if (e->type == STREAM_SUB && !sc[STREAM_VIDEO] && !sc[STREAM_AUDIO])
-            goto skip;
-        if (e->type == STREAM_AUDIO && !sc[STREAM_VIDEO])
-            goto skip;
-        if (e->type == STREAM_VIDEO && (sc[STREAM_VIDEO] || !sc[STREAM_AUDIO]))
-            goto skip;
-
         enum track_flags flags = e->flags;
         // when given filter is set to video, we are loading up cover art
         flags |= e->type == STREAM_VIDEO ? TRACK_ATTACHED_PICTURE : 0;
@@ -1133,7 +1134,7 @@ void autoload_external_files(struct MPContext *mpctx, struct mp_cancel *cancel)
     skip:;
     }
 
-    talloc_free(tmp);
+    talloc_free(list);
 }
 
 // Do stuff to a newly loaded playlist. This includes any processing that may

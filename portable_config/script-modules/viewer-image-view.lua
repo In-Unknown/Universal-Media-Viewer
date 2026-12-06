@@ -13,7 +13,24 @@ local default_shader=shader
 
 local stream,stream_timer,stream_pending,stream_serial
 local saved,original_opts,canvas,ratio,rotation,source_width,source_height
-local origin_edge,auto_view
+local image_fit=assert(loadfile(mp.find_config_file('script-modules/viewer-image-fit.lua')))()
+local auto_view
+local limit_x,limit_y,crop_edge
+local function oriented_size()
+    if rotation%180==90 then return source_height,source_width end
+    return source_width,source_height
+end
+local function update_screen()
+    local w=mp.get_property_number('display-width')
+    local h=mp.get_property_number('display-height')
+    if not w or not h or w<=0 or h<=0 then
+        local screen=mp.get_property_native('user-data/viewer/image-screen',{})
+        w,h=screen.w,screen.h
+    end
+    limit_x,limit_y=image_fit.limit(w),image_fit.limit(h)
+    local iw,ih=oriented_size()
+    crop_edge=image_fit.edge(iw,ih,limit_x,limit_y)
+end
 local utils=require 'mp.utils'
 local poses,pose_serial={},0
 local view_path,view_identity
@@ -34,20 +51,14 @@ local function viewport(d)
 end
 function M.aspect() return ratio and ((rotation%180==90) and 1/ratio or ratio) end
 function M.window_fit()
-    local aspect=M.aspect()
-    if not aspect then return end
-    local constrained=math.max(9/20,math.min(20/9,aspect))
-    local width,height=source_width,source_height
-    if rotation%180==90 then width,height=height,width end
-    if aspect>20/9 then return constrained,height,.70,.80 end
-    if aspect<9/20 then return constrained,width/constrained,.70,.80 end
-    return aspect
+    if not ratio then return end
+    local width,height=oriented_size()
+    return image_fit.window(width,height,crop_edge)
 end
 function M.geometry()
     if not M.active or not canvas then return end
     local aspect=M.aspect()
-    local crop=aspect>20/9 or aspect<9/20
-    local h=(crop and math.max or math.min)(canvas.h,canvas.w/aspect)*2^M.z
+    local h=(crop_edge and math.max or math.min)(canvas.h,canvas.w/aspect)*2^M.z
     return canvas.x+M.nx*canvas.w,canvas.y+M.ny*canvas.h,h*aspect,h
 end
 function M.bounds() return canvas end
@@ -84,7 +95,13 @@ local function publish()
         for key,value in pairs({margin_left=left,margin_top=top,
             margin_right=right,margin_bottom=bottom,
             layout_width=width,layout_height=height}) do opts[prefix..key]=tostring(value) end
-        if not stream then
+        if stream then
+            opts[prefix..'crop_view']=crop_edge and '1' or '0'
+        else
+            local x_limit,y_limit=limit_x,limit_y
+            if rotation%180==90 then x_limit,y_limit=y_limit,x_limit end
+            opts[prefix..'fit_limit_x']=tostring(x_limit or 0)
+            opts[prefix..'fit_limit_y']=tostring(y_limit or 0)
             opts[prefix..'source_aspect']=tostring(ratio)
             opts[prefix..'auto_view']=auto_view and '1' or '0'
             opts[prefix..'image_rotation']=tostring(rotation)
@@ -100,7 +117,7 @@ local function publish()
     if view_path and mp.get_property('path')==view_path then
         pose_serial=pose_serial+1
         poses[view_path]={identity=view_identity,z=M.z,nx=M.nx,ny=M.ny,
-            auto_view=auto_view,origin_edge=origin_edge,rotation=rotation,serial=pose_serial}
+            auto_view=auto_view,rotation=rotation,serial=pose_serial}
         local count,oldest=0,nil
         for path,pose in pairs(poses) do count=count+1;if not oldest or pose.serial<poses[oldest].serial then oldest=path end end
         if count>32 then poses[oldest]=nil end
@@ -112,22 +129,22 @@ local function publish()
 end
 function M.apply(z,x,y)
     if not M.active or not canvas then return end
-    origin_edge=nil;auto_view=false
+    auto_view=false
     M.z=z;M.nx=(x-canvas.x)/canvas.w;M.ny=(y-canvas.y)/canvas.h
     publish()
 end
 local function align_origin()
-    if not canvas or not origin_edge then return end
+    if not canvas or not auto_view then return end
+    M.nx=.5;M.ny=.5
+    if not crop_edge then return end
     local aspect=M.aspect()
     local h=math.max(canvas.h,canvas.w/aspect)
-    if origin_edge=='left' then M.nx=h*aspect/(2*canvas.w)
+    if crop_edge=='left' then M.nx=h*aspect/(2*canvas.w)
     else M.ny=h/(2*canvas.h) end
 end
 function M.reset()
     auto_view=true
     M.z=0;M.nx=.5;M.ny=.5
-    local aspect=M.aspect()
-    origin_edge=aspect and (aspect>20/9 and 'left' or (aspect<9/20 and 'top' or nil)) or nil
     align_origin()
     publish()
 end
@@ -177,7 +194,7 @@ function M.stop(preserve_display)
     end
     mp.set_property_native('glsl-shaders',shaders)
     local opts=mp.get_property_native('glsl-shader-opts',{}) or {}
-    for _,key in ipairs({'center_x','center_y','span_x','span_y','source_alpha','source_aspect','auto_view','image_rotation','audit_pages','margin_left','margin_top','margin_right','margin_bottom','layout_width','layout_height'}) do opts[prefix..key]=original_opts[prefix..key] end
+    for _,key in ipairs({'center_x','center_y','span_x','span_y','source_alpha','source_aspect','fit_limit_x','fit_limit_y','auto_view','image_rotation','audit_pages','crop_view','margin_left','margin_top','margin_right','margin_bottom','layout_width','layout_height'}) do opts[prefix..key]=original_opts[prefix..key] end
     mp.set_property_native('glsl-shader-opts',opts)
     local next_stream=mp.get_property_native('user-data/viewer/image-stream',{})
     for _,key in ipairs(properties) do
@@ -186,7 +203,7 @@ function M.stop(preserve_display)
             mp.set_property(key,saved[key])
         end
     end
-    canvas=nil;ratio=nil;M.z=0;origin_edge=nil
+    canvas=nil;ratio=nil;M.z=0
     -- Fully leaving image mode releases the retained hybrid. It can be evicted
     -- while video/audio plays; a later ordinary image starts from its template.
     shader=default_shader;prefix='viewer-image-transform/'
@@ -211,7 +228,7 @@ function M.start(d,params)
     if previous_shader~=shader then
         local opts=mp.get_property_native('glsl-shader-opts',{}) or {}
         local old=previous_shader:match('([^/\\]+)%.glsl$')..'/'..(previous_shader~=default_shader and 'native_' or '')
-        for _,key in ipairs({'center_x','center_y','span_x','span_y','source_aspect','auto_view','image_rotation','margin_left','margin_top','margin_right','margin_bottom','layout_width','layout_height'}) do
+        for _,key in ipairs({'center_x','center_y','span_x','span_y','source_aspect','fit_limit_x','fit_limit_y','auto_view','image_rotation','margin_left','margin_top','margin_right','margin_bottom','layout_width','layout_height'}) do
             if opts[old..key] then opts[namespace..'native_'..key]=opts[old..key] end
         end
         mp.set_property_native('glsl-shader-opts',opts)
@@ -247,12 +264,13 @@ function M.start(d,params)
         end)
     end
     ratio=source_width/source_height;rotation=(p.rotate or 0)%360
+    update_screen()
     if not M.active then
         saved={};for _,key in ipairs(properties) do saved[key]=mp.get_property(key) end
         original_opts=mp.get_property_native('glsl-shader-opts',{}) or {}
     end
     if stream and not was_active then for key,value in pairs(stream.restore_geometry or {}) do saved[key]=value end end
-    M.active=true;M.z=0;M.nx=.5;M.ny=.5;auto_view=true;origin_edge=nil
+    M.active=true;M.z=0;M.nx=.5;M.ny=.5;auto_view=true
     -- An unpaused still image otherwise reuses libplacebo's old rendered frame
     -- after uniform updates. mpv's screenshot path renders separately and hides
     -- this failure. Invalidate that cache on updates so the window also animates.
@@ -269,11 +287,7 @@ function M.start(d,params)
     local pose=poses[view_path]
     if pose and pose.identity==view_identity and pose.rotation==rotation then
         M.z,M.nx,M.ny=pose.z,pose.nx,pose.ny
-        auto_view,origin_edge=pose.auto_view,pose.origin_edge
-    else
-        M.z=0;M.nx=.5;M.ny=.5;auto_view=true
-        local aspect=M.aspect()
-        origin_edge=aspect and (aspect>20/9 and 'left' or (aspect<9/20 and 'top' or nil)) or nil
+        auto_view=pose.auto_view
     end
     -- Publish once: fit followed by restored zoom can present a wrong-size frame.
     M.layout(d)
@@ -291,8 +305,17 @@ function M.rotation_changed(p)
     if not M.active or not p then return false end
     if p.rotate==nil or p.rotate%360==rotation then return false end
     if p.rotate%90~=0 then M.stop();return true end
-    rotation=p.rotate%360;M.reset()
+    rotation=p.rotate%360;update_screen();M.reset()
     M.layout(mp.get_property_native('osd-dimensions'))
     return true
 end
+local function display_changed()
+    if M.active then
+        update_screen()
+        align_origin()
+        publish()
+    end
+end
+mp.observe_property('display-width','number',display_changed)
+mp.observe_property('display-height','number',display_changed)
 return M

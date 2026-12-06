@@ -143,14 +143,31 @@ static void viewer_window_present_on_owner(void *opaque)
         return; // a fallback cannot unlock the initial window
     struct vpw_result result = vpw_presented(s, &token);
     if (result.actions & VPW_SHOW) {
+        // The complete first scene is already committed. Reveal its pixels
+        // immediately; restore the user's transition policy for later moves.
+        // This attribute is write-only. A new UMV HWND starts with it off.
+        BOOL disable = TRUE;
+        bool restore = !w32->opts->window_minimized &&
+            SUCCEEDED(DwmSetWindowAttribute(w32->window, DWMWA_TRANSITIONS_FORCEDISABLED,
+                                             &disable, sizeof(disable)));
         if (w32->opts->window_minimized)
             ShowWindow(w32->window, SW_SHOWMINNOACTIVE);
-        else if (w32->opts->focus_on)
-            ShowWindow(w32->window, SW_SHOW);
-        else
+        else if (w32->opts->focus_on) {
+            // Consume the Shell foreground grant on the owning GUI thread
+            // while still hidden. Reveal and raise the committed scene together.
+            SetForegroundWindow(w32->window);
+            SetWindowPos(w32->window, HWND_TOP, 0, 0, 0, 0,
+                         SWP_SHOWWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOOWNERZORDER);
+        } else
             SetWindowPos(w32->window, NULL, 0, 0, 0, 0,
                 SWP_SHOWWINDOW|SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOSIZE|SWP_NOZORDER);
         viewer_window_observe(w32);
+        if (restore) {
+            DwmFlush();
+            disable = FALSE;
+            DwmSetWindowAttribute(w32->window, DWMWA_TRANSITIONS_FORCEDISABLED,
+                                  &disable, sizeof(disable));
+        }
     }
 }
 

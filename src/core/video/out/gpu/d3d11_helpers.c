@@ -278,7 +278,7 @@ static bool d3d11_get_mp_csp(DXGI_COLOR_SPACE_TYPE csp,
 }
 
 static bool query_output_format_and_colorspace(struct mp_log *log,
-                                               IDXGISwapChain *swapchain,
+                                               HWND window,
                                                DXGI_FORMAT *out_fmt,
                                                DXGI_COLOR_SPACE_TYPE *out_cspace)
 {
@@ -289,7 +289,7 @@ static bool query_output_format_and_colorspace(struct mp_log *log,
     if (!out_fmt || !out_cspace)
         return false;
 
-    if (!mp_dxgi_output_desc_from_swapchain(NULL, swapchain, &desc)) {
+    if (!mp_dxgi_output_desc_from_hwnd(NULL, window, &desc)) {
         mp_err(log, "Failed to query swap chain's output information\n");
         goto done;
     }
@@ -512,7 +512,8 @@ bool mp_d3d11_create_present_device(struct mp_log *log,
     bool success = false;
     HRESULT hr;
 
-    adapter = mp_get_dxgi_adapter(log, bstr0(adapter_name), NULL);
+    if (adapter_name)
+        adapter = mp_get_dxgi_adapter(log, bstr0(adapter_name), NULL);
 
     if (adapter_name && !adapter) {
         mp_warn(log, "Adapter matching '%s' was not found in the system! "
@@ -675,7 +676,7 @@ static HRESULT create_swapchain_1_2(ID3D11Device *dev, IDXGIFactory2 *factory,
         desc.BufferCount = 1;
     }
 
-    if (opts->window == NULL) {
+    if (opts->composition) {
         desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL;
         hr = IDXGIFactory2_CreateSwapChainForComposition(factory, (IUnknown*)dev,
         &desc, NULL, &swapchain1);
@@ -812,6 +813,7 @@ done:
 
 static bool configure_created_swapchain(struct mp_log *log,
                                         IDXGISwapChain *swapchain,
+                                        HWND window,
                                         DXGI_FORMAT requested_format,
                                         DXGI_COLOR_SPACE_TYPE requested_csp,
                                         struct pl_color_space *configured_csp)
@@ -825,10 +827,9 @@ static bool configure_created_swapchain(struct mp_log *log,
     struct pl_color_space pl_color_system = { 0 };
     bool mp_csp_mapped = false;
 
-    query_output_format_and_colorspace(log, swapchain,
-                                       &probed_format,
-                                       &probed_colorspace);
-
+    if (window)
+        query_output_format_and_colorspace(log, window, &probed_format,
+                                          &probed_colorspace);
 
     selected_format = requested_format != DXGI_FORMAT_UNKNOWN ?
                       requested_format :
@@ -920,6 +921,11 @@ bool mp_d3d11_create_swapchain(ID3D11Device *dev, struct mp_log *log,
     if (FAILED(hr))
         factory2 = NULL;
 
+    if (opts->composition && !factory2) {
+        mp_fatal(log, "Composition swap chains require DXGI 1.2 or later\n");
+        goto done;
+    }
+
     bool flip = factory2 && opts->flip;
 
     // Return here to retry creating the swapchain
@@ -949,9 +955,11 @@ bool mp_d3d11_create_swapchain(ID3D11Device *dev, struct mp_log *log,
     // Prevent DXGI from making changes to the VO window, otherwise it will
     // hook the Alt+Enter keystroke and make it trigger an ugly transition to
     // exclusive fullscreen mode instead of running the user-set command.
-    IDXGIFactory_MakeWindowAssociation(factory, opts->window,
-        DXGI_MWA_NO_WINDOW_CHANGES | DXGI_MWA_NO_ALT_ENTER |
-        DXGI_MWA_NO_PRINT_SCREEN);
+    if (!opts->composition) {
+        IDXGIFactory_MakeWindowAssociation(factory, opts->window,
+            DXGI_MWA_NO_WINDOW_CHANGES | DXGI_MWA_NO_ALT_ENTER |
+            DXGI_MWA_NO_PRINT_SCREEN);
+    }
 
     if (factory2) {
         mp_verbose(log, "Using DXGI 1.2+\n");
@@ -959,7 +967,7 @@ bool mp_d3d11_create_swapchain(ID3D11Device *dev, struct mp_log *log,
         mp_verbose(log, "Using DXGI 1.1\n");
     }
 
-    configure_created_swapchain(log, swapchain, opts->format,
+    configure_created_swapchain(log, swapchain, opts->window, opts->format,
                                 opts->color_space,
                                 opts->configured_csp);
 
@@ -1059,19 +1067,6 @@ bool mp_dxgi_output_desc_from_hwnd(struct mp_dxgi_factory_ctx *ctx,
 done:
     mp_dxgi_factory_uninit(&tmp);
     return result;
-}
-
-bool mp_dxgi_output_desc_from_swapchain(struct mp_dxgi_factory_ctx *ctx,
-                                        IDXGISwapChain *swapchain,
-                                        DXGI_OUTPUT_DESC1 *desc)
-{
-    DXGI_SWAP_CHAIN_DESC swap_desc;
-    // IDXGISwapChain::GetContainingOutput is not used because DXGI cache the
-    // output params and doesn't react to the changes. Instead go through the
-    // HWND and create a fresh DXGI factory.
-    if (SUCCEEDED(IDXGISwapChain_GetDesc(swapchain, &swap_desc)))
-        return mp_dxgi_output_desc_from_hwnd(ctx, swap_desc.OutputWindow, desc);
-    return false;
 }
 
 float mp_dxgi_sdr_white_level_from_hwnd(struct mp_dxgi_factory_ctx *ctx,

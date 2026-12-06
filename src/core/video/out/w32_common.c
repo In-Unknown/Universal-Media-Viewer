@@ -185,7 +185,7 @@ struct vo_w32_state {
     bool cleared;
     bool dragging;
     bool start_dragging;
-    BOOL win_arranging;
+    UINT caption_drag_message;
 
     UINT search_message;
     HWND search_edit;
@@ -519,26 +519,27 @@ static bool handle_char(struct vo_w32_state *w32, WPARAM wc, bool decode)
     return true;
 }
 
-static void begin_dragging(struct vo_w32_state *w32)
+static void begin_dragging(struct vo_w32_state *w32, bool from_title_bar)
 {
-    if (w32->current_fs ||
+    if (w32->parent || w32->current_fs || w32->dragging)
+        return;
+    if (!from_title_bar &&
         mp_input_test_dragging(w32->input_ctx, w32->mouse_x, w32->mouse_y))
         return;
-    // Window dragging hack
-    ReleaseCapture();
-    // The dragging model loop is entered at SendMessage() here.
-    // Unfortunately, the w32->current_fs value is stale because the
-    // input is handled in a different thread, and we cannot wait for
-    // an up-to-date value before entering the model loop if dragging
-    // needs to be kept responsive.
-    // Workaround this by intercepting the loop in the WM_MOVING message,
-    // where the up-to-date value is available.
-    SystemParametersInfoW(SPI_GETWINARRANGING, 0, &w32->win_arranging, 0);
-    w32->dragging = true;
-    SendMessage(w32->window, WM_NCLBUTTONDOWN, HTCAPTION, 0);
-    w32->dragging = false;
-    SystemParametersInfoW(SPI_SETWINARRANGING, w32->win_arranging, 0, 0);
 
+    // A queued title press can arrive after button-up or loss of capture.
+    // Only hand an active client drag on this window over to the Shell.
+    if (from_title_bar && (GetCapture() != w32->window ||
+        !(GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000)))
+        return;
+    POINT cursor;
+    if (!GetCursorPos(&cursor))
+        return;
+    w32->dragging = true;
+    ReleaseCapture();
+    DefWindowProcW(w32->window, WM_NCLBUTTONDOWN, HTCAPTION,
+                   MAKELPARAM(cursor.x, cursor.y));
+    w32->dragging = false;
     mp_input_put_key(w32->input_ctx, MP_INPUT_RELEASE_ALL);
 }
 
@@ -929,9 +930,11 @@ static bool is_high_contrast(void)
 
 static LONG_PTR update_style(struct vo_w32_state *w32, LONG_PTR style)
 {
-    const LONG_PTR NO_FRAME = WS_OVERLAPPED | WS_MINIMIZEBOX | WS_THICKFRAME;
+    // The application paints its own chrome. Keep the normal window eligible
+    // for Shell Snap, including its keyboard and corner layouts.
+    const LONG_PTR NO_FRAME = WS_OVERLAPPED | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_THICKFRAME;
     const LONG_PTR FRAME = WS_OVERLAPPEDWINDOW;
-    const LONG_PTR FULLSCREEN = NO_FRAME & ~WS_THICKFRAME;
+    const LONG_PTR FULLSCREEN = WS_OVERLAPPED | WS_MINIMIZEBOX;
     style &= ~(NO_FRAME | FRAME | FULLSCREEN);
     style |= WS_SYSMENU;
     if (w32->current_fs) {
@@ -1371,6 +1374,7 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam,
         CREATESTRUCTW *cs = (CREATESTRUCTW *)lParam;
         w32 = cs->lpCreateParams;
         w32->window = hWnd;
+        w32->caption_drag_message = RegisterWindowMessageW(L"UMV.BeginCaptionDrag.v1");
         w32->search_message = RegisterWindowMessageW(L"UMV.PlaylistSearch.v1");
         SetWindowLongPtrW(hWnd, GWLP_USERDATA, (LONG_PTR)w32);
     }
@@ -1386,9 +1390,13 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam,
     // This is processed here to avoid blocking the dispatch queue.
     if (w32->start_dragging) {
         w32->start_dragging = false;
-        begin_dragging(w32);
+        begin_dragging(w32, false);
     }
 
+    if (w32->caption_drag_message && message == w32->caption_drag_message) {
+        begin_dragging(w32, true);
+        return 0;
+    }
     if (w32->search_message && message == w32->search_message)
         return playlist_search_edit(w32, wParam);
     switch (message) {
@@ -1425,15 +1433,10 @@ static LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam,
     case WM_MOVING: {
         w32->moving = true;
         RECT *rc = (RECT*)lParam;
-        // Prevent the window from being moved if the window dragging hack
-        // is active, and the window is currently in fullscreen.
+        // Fullscreen can change while the native move loop pumps messages.
+        // Cancel only our own move, leaving the desktop's Snap policy alone.
         if (w32->dragging && w32->current_fs) {
-            // Temporarily disable window arrangement to prevent aero shake
-            // from being activated. The original system setting will be restored
-            // after the dragging hack ends.
-            if (w32->win_arranging) {
-                SystemParametersInfoW(SPI_SETWINARRANGING, FALSE, 0, 0);
-            }
+            PostMessageW(w32->window, WM_CANCELMODE, 0, 0);
             *rc = w32->current_rect;
             return TRUE;
         }

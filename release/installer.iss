@@ -47,7 +47,7 @@ Source: "installer-register.ps1"; Flags: dontcopy
 Name: "{autoprograms}\通用媒体视听器"; Filename: "{app}\umv.exe"; IconFilename: "{app}\portable_config\icons\app.ico"
 
 [Tasks]
-Name: "maintainassociations"; Description: "将支持的媒体格式设为默认由通用媒体视听器打开，并在登录后持续维护关联"; GroupDescription: "文件关联："
+Name: "maintainassociations"; Description: "持续维护 UMV 支持的媒体格式的默认打开方式"; GroupDescription: "安装期间将对本机所有用户关闭新增打开方式提醒。卸载最后一份 UMV 时还原。"
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\portable_config\cache"

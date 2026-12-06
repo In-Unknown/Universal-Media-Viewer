@@ -241,6 +241,7 @@ extern const int num_ptracks[STREAM_TYPE_COUNT];
 typedef struct MPContext {
     bool initialized;
     bool is_cli;
+    struct viewer_standby *standby;
     mp_thread core_thread;
     struct mpv_global *global;
     struct MPOpts *opts;
@@ -641,6 +642,7 @@ void run_playloop(struct MPContext *mpctx);
 void mp_idle(struct MPContext *mpctx);
 void idle_loop(struct MPContext *mpctx);
 int handle_force_window(struct MPContext *mpctx, bool force);
+bool mp_prepare_video_out(struct MPContext *mpctx);
 void seek_to_last_frame(struct MPContext *mpctx);
 void update_screensaver_state(struct MPContext *mpctx);
 void update_ab_loop_clip(struct MPContext *mpctx);

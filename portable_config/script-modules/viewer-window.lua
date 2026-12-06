@@ -31,5 +31,24 @@ return function(native)
     function M.drag()
         if not mp.get_property_native('fullscreen',false) then native.begin_drag() end
     end
+    -- Native hit testing must already know the button rect when the first
+    -- mouse event arrives, even if Lua has not processed a hover event yet.
+    function M.left_button_area(name, handler)
+        local section=mp.get_script_name()..'-'..name
+        mp.add_key_binding(nil,name,handler,{complex=true})
+        mp.set_key_bindings({{'MBTN_LEFT','script-binding '..mp.get_script_name()..'/'..name}},section,'force')
+        local left,top,right,bottom
+        return function(x,y,w,h)
+            if not x or w<=0 or h<=0 then
+                if left then mp.disable_key_bindings(section);left=nil end
+                return
+            end
+            local l,t,r,b=math.floor(x),math.floor(y),math.ceil(x+w),math.ceil(y+h)
+            if l==left and t==top and r==right and b==bottom then return end
+            mp.set_mouse_area(l,t,r,b,section)
+            if not left then mp.enable_key_bindings(section) end
+            left,top,right,bottom=l,t,r,b
+        end
+    end
     return M
 end

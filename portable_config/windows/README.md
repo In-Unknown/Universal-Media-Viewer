@@ -146,8 +146,11 @@ album cover pixels and nested-folder thumbnails. Actual Explorer details/list/
 
 All format capabilities now advertise the existing `io.mpv.file` ProgID. Legacy
 category ProgIDs keep their commands and handlers for any already chosen defaults
-but are removed from duplicate Open With advertising. The player no longer sets
-the global `NoNewAppAlert` policy or maintains association-notification flags.
+but are removed from duplicate Open With advertising. Setup and portable bootstrap
+acquire the computer-wide Explorer `NoNewAppAlert` policy. A machine-owned record
+preserves its original type and value across installations. Uninstall releases
+one installation. The scheduled cleanup also detects a missing portable player
+and restores the original policy once the last installation is gone.
 The default-setting wrapper preserves those flags around upstream calls. A Windows
 ShellExecute test opens JPG/PNG directly in mpv before and after registration,
 and the JPG UserChoice/Hash remains unchanged.

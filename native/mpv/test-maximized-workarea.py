@@ -49,7 +49,8 @@ parser.add_argument("--baseline", action="store_true", help="Report the deployed
 args = parser.parse_args()
 exe = ROOT / "build/runtime/mpv.exe" if args.baseline else ROOT / "build/native/core-scene-build-runtime/mpv.exe"
 with Player(out, executable=exe, geometry="800x600+20+20",
-            extra_args=["--viewer-scenes=yes", "--gpu-api=d3d11",
+            extra_args=["--viewer-scenes=yes", "--gpu-api=d3d11", "--vo=gpu-next",
+                        "--msg-level=vo/gpu-next/d3d11=v",
                         str(media)]) as player:
     hwnd = player.wait(lambda: window(player.proc.pid))
     player.wait(lambda: player.cmd("viewer-scene-status")["window-shown"])
@@ -68,4 +69,7 @@ with Player(out, executable=exe, geometry="800x600+20+20",
     else:
         player.wait(lambda: covers_work_area(hwnd))
 if not args.baseline:
+    log = (out / "player.log").read_text(encoding="utf-8", errors="replace")
+    assert "Failed to query swap chain's output information" not in log, "Lost display output on a desktop composition chain"
+    assert "Queried output:" in log, "Missing DXGI display depth and color space"
     print("PASS maximized client covers monitor work area through UI target and after restore")

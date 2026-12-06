@@ -43,6 +43,8 @@ public:
         text(selectionServer,L"ThreadingModel",L"Apartment");
         for(const auto& id:policy.accepted){
             auto base=L"Software\\Classes\\"+id;
+            if(id!=L"mpv.exe" && id!=L"Applications\\mpv.exe")
+                text(base+L"\\Application",L"ApplicationName",L"通用媒体视听器");
             text(base+L"\\shell\\open\\command",L"",command);
             text(base+L"\\shell\\open",L"MultiSelectModel",L"Player");
             text(base+L"\\shell\\open\\DropTarget",L"CLSID",policy.openSelection);

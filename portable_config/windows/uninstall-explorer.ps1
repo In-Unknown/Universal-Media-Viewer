@@ -1,6 +1,11 @@
-﻿param([string]$ManifestHash='')
+﻿param([string]$ManifestHash='',[string]$PortableRoot='',[hashtable]$LockedFiles=@{})
 $ErrorActionPreference = 'Stop'
 $root = [IO.Directory]::GetParent([IO.Directory]::GetParent($PSScriptRoot).FullName).FullName
+if($PortableRoot){
+    $root=[IO.Path]::GetFullPath($PortableRoot)
+    if(!$LockedFiles.Count -or $root -eq [IO.Path]::GetPathRoot($root) -or
+       [IO.File]::Exists((Join-Path $root 'umv.exe'))){return}
+}
 $session = [Diagnostics.Process]::GetCurrentProcess().SessionId
 $explorer = Join-Path $env:SystemRoot 'explorer.exe'
 $surrogates = @("$env:SystemRoot\System32\dllhost.exe","$env:SystemRoot\SysWOW64\dllhost.exe")
@@ -39,6 +44,7 @@ function Resolve-OwnedFile($relative) {
 $providers=@('portable_config/windows/media-shell-v12.dll','portable_config/windows/Icaros-3.3.6/64-bit/IcarosThumbnailProvider.dll',
     'portable_config/windows/resvg-shell/server.dll','portable_config/windows/viewer-taskbar-group-v3.dll')
 $relativeFiles=$providers
+if($PortableRoot){$relativeFiles=$LockedFiles.Keys}
 if($ManifestHash -and [IO.File]::Exists((Join-Path $root 'RELEASE-MANIFEST.json'))){
     $manifest=Join-Path $root 'RELEASE-MANIFEST.json'
     $raw=[IO.File]::ReadAllBytes($manifest)
@@ -65,7 +71,17 @@ foreach($relative in $relativeFiles){
 $busyFolders=@($folders | Where-Object {[UmvShellCleanup]::ProbeDelete($_) -in @(32,33)})
 function Remove-Pending {
     for($i=$pending.Count-1; $i -ge 0; $i--){
-        try {[IO.File]::Delete($pending[$i])}catch [IO.IOException] {continue} catch [UnauthorizedAccessException] {continue}
+        try {
+            if($PortableRoot){
+                if(![IO.File]::Exists($pending[$i])){$pending.RemoveAt($i);continue}
+                if([IO.File]::Exists((Join-Path $root 'umv.exe'))){throw 'Portable player was restored during cleanup'}
+                $relative=$pending[$i].Substring($root.Length+1).Replace('\','/')
+                if((Get-FileHash -LiteralPath $pending[$i] -ErrorAction Stop).Hash -ne $LockedFiles[$relative]){
+                    $pending.RemoveAt($i);continue
+                }
+            }
+            [IO.File]::Delete($pending[$i])
+        }catch [IO.IOException] {continue} catch [UnauthorizedAccessException] {continue}
         if(![IO.File]::Exists($pending[$i])){$pending.RemoveAt($i)}
     }
 }

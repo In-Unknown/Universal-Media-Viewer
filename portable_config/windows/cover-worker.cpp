@@ -41,17 +41,20 @@ static bool classify(const std::wstring &file,const std::wstring &stem,const std
     if(code!=0||(!audio&&!video))return false;
     std::wstring value=video?(image?L"image":L"video"):L"audio";
     auto pending=stem+L".kind.pending";
-    return write(pending,value.data(),DWORD(value.size()*2))&&MoveFileExW(pending.c_str(),(stem+L".kind").c_str(),MOVEFILE_REPLACE_EXISTING);
+    if(readJob(stem+L".kind")==value)return true;
+    if(!write(pending,value.data(),DWORD(value.size()*2))||!MoveFileExW(pending.c_str(),(stem+L".kind").c_str(),MOVEFILE_REPLACE_EXISTING))return false;
+    SHChangeNotify(SHCNE_UPDATEITEM,SHCNF_PATHW|SHCNF_FLUSHNOWAIT,file.c_str(),nullptr);
+    return true;
 }
 static void refresh(const std::wstring &file){
-    auto id=key(file),target=shellIcon(id),source=cache()+L"\\"+id+L".ico";
-    if(!exists(source))source=base+L"\\..\\icons\\"+kind(file)+L".ico";
-    // UPDATEITEM alone leaves Explorer's small-image-list entry unchanged.
-    // Resolve the old entry before replacing its pixels, then invalidate that
-    // exact filename/index through the documented Shell image update API.
-    SHFILEINFOW info{};
-    bool indexed=SHGetFileInfoW(file.c_str(),0,&info,sizeof(info),SHGFI_SYSICONINDEX)!=0;
-    if(publishIcon(source,target,true)&&indexed)SHUpdateImageW(target.c_str(),0,GIL_PERINSTANCE,info.iIcon);
+    auto id=key(file),target=shellIcon(id);
+    if(exists(target)){
+        if(!validated(cache()+L"\\"+id))publishIcon(base+L"\\..\\icons\\"+kind(file)+L".ico",target,true);
+        // Only update this file's private image-list slot. The source item
+        // itself may still resolve to the Shell's shared generic icon.
+        int index=Shell_GetCachedImageIndexW(target.c_str(),0,0);
+        if(index>=0)SHUpdateImageW(target.c_str(),0,GIL_PERINSTANCE,index);
+    }
     SHChangeNotify(SHCNE_UPDATEITEM,SHCNF_PATHW|SHCNF_FLUSHNOWAIT,file.c_str(),nullptr);
     // Folder thumbnails have their own cache, including nested ancestors.
     wchar_t parent[32768];wcsncpy_s(parent,file.c_str(),_TRUNCATE);
@@ -117,7 +120,7 @@ static bool generate(const std::wstring &file){
     bool ok=false;
     if(bestScore>=0&&id==key(file)){
         auto icon=stem+L".pending.ico";
-        if(icons(best,icon,kind(file)!=L"image")&&MoveFileExW(best.c_str(),(stem+L".png").c_str(),MOVEFILE_REPLACE_EXISTING)&&MoveFileExW(icon.c_str(),(stem+L".ico").c_str(),MOVEFILE_REPLACE_EXISTING)){
+        if(icons(best,icon,kind(file)!=L"image")&&MoveFileExW(best.c_str(),(stem+L".png").c_str(),MOVEFILE_REPLACE_EXISTING)&&MoveFileExW(icon.c_str(),(stem+L".ico").c_str(),MOVEFILE_REPLACE_EXISTING)&&publishIcon(stem+L".ico",shellIcon(id),true)){
             DeleteFileW((stem+L".fail").c_str());ok=write(stem+L".validated",validationVersion,DWORD(wcslen(validationVersion)*sizeof(wchar_t)));
             auto info=method+L" elapsed_ms="+std::to_wstring(GetTickCount64()-started);write(stem+L".info",info.data(),DWORD(info.size()*2));
         }else DeleteFileW(icon.c_str());
@@ -147,7 +150,7 @@ static void prune(){
         HANDLE lock=CreateMutexW(nullptr,FALSE,(L"Local\\mpv-cover-"+id).c_str());if(!lock)continue;
         DWORD acquired=WaitForSingleObject(lock,0);
         if(acquired!=WAIT_OBJECT_0&&acquired!=WAIT_ABANDONED){CloseHandle(lock);continue;}
-        if(age(item.stem+L".ico")>=60){
+        if(age(item.stem+L".ico")>=60 && age(item.stem+L".shell.ico")>=60){
             DeleteFileW((item.stem+L".validated").c_str());
             for(auto suffix:{L".ico",L".shell.ico",L".png",L".info",L".kind",L".fail"})DeleteFileW((item.stem+suffix).c_str());
             total-=item.size;

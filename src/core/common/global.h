@@ -13,6 +13,7 @@ struct mpv_global {
     struct demux_packet_pool *packet_pool;
     struct curl_ctx *curl;
     struct viewer_scene_context *viewer_scene;
+    struct d3d11_startup_device *d3d11_startup;
 };
 
 #endif

@@ -4429,7 +4429,9 @@ mp.observe_property("user-data/mpv/console/open", "bool", function(_, val)
         if thumbfast.width ~= 0 and thumbfast.height ~= 0 then
             mp.commandv("script-message-to", "thumbfast", "clear")
         end
-        osc_visible(false)
+        -- Keep the visible controls clickable when the pointer is already on
+        -- the bar. A stationary pointer will not send another reveal event.
+        if not mouse_in_area("input") then osc_visible(false) end
         wc_visible(false)
     end
 end)

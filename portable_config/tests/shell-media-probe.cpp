@@ -67,7 +67,7 @@ int wmain(int argc,wchar_t **argv){
             LARGE_INTEGER frequency,start,finish;QueryPerformanceFrequency(&frequency);QueryPerformanceCounter(&start);
             iconhr=extract->GetIconLocation(0,loc,32768,&index,&flags);
             QueryPerformanceCounter(&finish);printf("icon-location-ms=%.3f\n",1000.*(finish.QuadPart-start.QuadPart)/frequency.QuadPart);
-            if(SUCCEEDED(iconhr))wprintf(L"icon-location=%ls\n",loc);
+            if(iconhr==S_OK)wprintf(L"icon-location=%ls\n",loc);
             extract->Release();
         }persist->Release();
     }

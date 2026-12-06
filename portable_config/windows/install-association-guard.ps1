@@ -1,6 +1,11 @@
 param([switch]$Disable,[switch]$DisableAllUsers,[switch]$Bootstrap)
 $ErrorActionPreference='Stop'
 $guard=Join-Path $PSScriptRoot 'media-association-guard.exe'
+function Set-BootstrapReady {
+    $state=[IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot '../cache/associations'))
+    $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    [IO.File]::WriteAllText((Join-Path $state.FullName ('bootstrap-v1-'+$sid)),'')
+}
 if($DisableAllUsers){
     $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
     if(!([Security.Principal.WindowsPrincipal]::new($identity)).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)){
@@ -32,6 +37,9 @@ try {
         }
         $run.SetValue('UMV Associations',$command,[Microsoft.Win32.RegistryValueKind]::String)
         Start-Process -FilePath $guard -ArgumentList '--watch' -WindowStyle Hidden | Out-Null
+        & (Join-Path $PSScriptRoot 'portable-cleanup.ps1')
+        & (Join-Path $PSScriptRoot 'explorer-alert-policy.ps1') -Mode Bootstrap
+        Set-BootstrapReady
         exit 0
     }
     if($Disable){
@@ -49,7 +57,9 @@ try {
         Start-Process -FilePath $guard -ArgumentList '--watch' -WindowStyle Hidden | Out-Null
         $run.SetValue('UMV Associations',$command,[Microsoft.Win32.RegistryValueKind]::String)
         $statusPath=Join-Path $PSScriptRoot '../cache/associations/association-status.json'
+        & (Join-Path $PSScriptRoot 'portable-cleanup.ps1')
         if(Test-Path -LiteralPath $statusPath){Get-Content -LiteralPath $statusPath -Raw}
+        Set-BootstrapReady
         if($process.ExitCode -ne 0){Write-Warning 'Some associations could not be repaired; see association-status.json for exact registry errors.';exit 1}
     }
 }finally{$run.Dispose()}

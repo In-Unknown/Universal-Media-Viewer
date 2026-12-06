@@ -10,6 +10,8 @@
 #include <thumbcache.h>
 #include <propsys.h>
 #include "cover-common.h"
+#include "shell-media-kind.h"
+#include "../../src/core/osdep/win32/viewer_open_protocol.h"
 
 static const CLSID CLSID_MediaIcon = {0x4b7d7498,0x6034,0x44ac,{0xa2,0x5b,0x26,0x11,0xe9,0x53,0xbc,0x74}};
 static const CLSID CLSID_MediaThumbnail = {0xadc48bb8,0x4ac5,0x40a2,{0xb8,0x4d,0x13,0x2d,0xc3,0xe4,0xb4,0x57}};
@@ -35,7 +37,7 @@ public:
     ULONG STDMETHODCALLTYPE Release() override { ULONG n=--refs; if (!n) delete this; return n; }
     HRESULT STDMETHODCALLTYPE GetClassID(CLSID *id) override { if (!id) return E_POINTER; *id=CLSID_MediaIcon;return S_OK; }
     HRESULT STDMETHODCALLTYPE IsDirty() override { return S_FALSE; }
-    HRESULT STDMETHODCALLTYPE Load(LPCOLESTR name,DWORD) override { if(!name)return E_POINTER;file=name;return S_OK; }
+    HRESULT STDMETHODCALLTYPE Load(LPCOLESTR name,DWORD) override { if(!name)return E_POINTER;file=name;selected.clear();return S_OK; }
     HRESULT STDMETHODCALLTYPE Save(LPCOLESTR,BOOL) override { return E_NOTIMPL; }
     HRESULT STDMETHODCALLTYPE SaveCompleted(LPCOLESTR) override { return E_NOTIMPL; }
     HRESULT STDMETHODCALLTYPE GetCurFile(LPOLESTR *name) override { if(name)*name=nullptr;return E_NOTIMPL; }
@@ -47,30 +49,39 @@ public:
             if(selected.size()+1>count)return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
             wcscpy_s(path,count,selected.c_str());*index=0;*flags=GIL_PERINSTANCE;return S_OK;
         }
-        auto id=cover::key(file);
-        if(viewer_paths::ensure(cover::cache()).empty())id.clear();
+        selected.clear();
+        std::string prefix;
+        auto id=cover::key(file,&prefix);
+        if(id.empty())return S_FALSE;
         auto stem=cover::cache()+L"\\"+id;
-        bool ready=!id.empty()&&cover::validated(stem);
-        if(!ready){
-            if(!id.empty())cover::enqueue(base,file,id);
-            selected.clear();
-            // Defer to the Shell's normal association icon until actual bytes
-            // have passed stream decoding. A .ts source file is not a video.
-            return S_FALSE;
+        if(cover::validated(stem)){
+            selected=stem+L".ico";
+            auto stable=cover::shellIcon(id);
+            if(!cover::exists(stable))cover::publishIcon(selected,stable,false);
+            if(cover::exists(stable))selected=stable;
+        }else{
+            auto category=cover::readJob(stem+L".kind");
+            if(category!=L"image" && category!=L"audio" && category!=L"video"){
+                try{category=shell_media::category(base,file,prefix);}
+                catch(const std::exception&){category.clear();}
+            }
+            cover::enqueue(base,file,id);
+            if(category.empty())return S_FALSE;
+            selected=base+L"\\..\\icons\\"+category+L".ico";
+            // Keep each Explorer image-list entry independent. Hard links
+            // share the packaged ICO data until the worker atomically replaces it.
+            auto stable=cover::shellIcon(id);
+            if(!cover::exists(stable) && !CreateHardLinkW(stable.c_str(),selected.c_str(),nullptr))
+                cover::publishIcon(selected,stable,false);
+            if(cover::exists(stable))selected=stable;
         }
-        selected=stem+L".ico";
-        auto stable=cover::shellIcon(id);
-        if(!cover::exists(stable))cover::publishIcon(selected,stable,false);
-        if(cover::exists(stable))selected=stable;
-        // Use a real ICO path: Explorer can reopen it when its image-list worker
-        // outlives this COM instance. The worker updates this exact image-list
-        // entry after replacing its initial category icon with the real cover.
-        auto location=selected;
-        if(location.size()+1>count)return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
-        wcscpy_s(path,count,location.c_str());*index=0;*flags=GIL_PERINSTANCE;return S_OK;
+        if(selected.size()+1>count)return HRESULT_FROM_WIN32(ERROR_INSUFFICIENT_BUFFER);
+        wcscpy_s(path,count,selected.c_str());*index=0;*flags=GIL_PERINSTANCE;return S_OK;
     }
     HRESULT STDMETHODCALLTYPE Extract(LPCWSTR path,UINT,HICON *large,HICON *small,UINT sizes) override {
-        if(selected.empty()){wchar_t loc[256];int index;UINT flags;GetIconLocation(0,loc,256,&index,&flags);}
+        if(large)*large=nullptr;
+        if(small)*small=nullptr;
+        if(selected.empty()){wchar_t loc[32768];int index;UINT flags;auto hr=GetIconLocation(0,loc,32768,&index,&flags);if(hr!=S_OK)return hr;}
         if(large)*large=static_cast<HICON>(LoadImageW(nullptr,selected.c_str(),IMAGE_ICON,LOWORD(sizes),LOWORD(sizes),LR_LOADFROMFILE));
         if(small)*small=static_cast<HICON>(LoadImageW(nullptr,selected.c_str(),IMAGE_ICON,HIWORD(sizes),HIWORD(sizes),LR_LOADFROMFILE));
         return (!large || *large) && (!small || *small)?S_OK:E_FAIL;
@@ -104,14 +115,42 @@ public:
         auto id=cover::key(file);
         if(!id.empty()){
             auto png=cover::cache()+L"\\"+id+L".png";
-            if(!cover::validated(cover::cache()+L"\\"+id))
-                if(cover::run(cover::directory(module)+L"\\cover-worker.exe",{L"--ensure",file},35000)!=0)return E_FAIL;
+            if(!cover::validated(cover::cache()+L"\\"+id)){
+                // The worker notifies Explorer when this item's preview is ready.
+                cover::enqueue(cover::directory(module),file,id);
+                return WTS_E_FAILEDEXTRACTION;
+            }
             cover::Pixels pixels;if(cover::load(png,pixels,std::min(1024U,std::max(1U,edge)))){cover::badge(pixels,cover::directory(module),cover::kind(file));*out=cover::bitmap(pixels);*alpha=WTSAT_ARGB;return *out?S_OK:E_FAIL;}
             return E_FAIL;
         }
         return E_FAIL;
     }
 };
+static bool openPrepared(const std::filesystem::path& root, const std::wstring& file)
+{
+    if (!umv_local_open_path(file.c_str(), file.size()))
+        return false;
+    auto exe = (root / UMV_READY_EXE).wstring();
+    HWND target = FindWindowExW(HWND_MESSAGE, nullptr, UMV_READY_CLASS, exe.c_str());
+    if (!target) return false;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(target, &pid);
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process) return false;
+    wchar_t actual[32768];
+    DWORD n = 32768;
+    bool matches = QueryFullProcessImageNameW(process, 0, actual, &n) &&
+                   CompareStringOrdinal(actual, n, exe.c_str(), -1, TRUE) == CSTR_EQUAL;
+    if (matches) AllowSetForegroundWindow(pid);
+    CloseHandle(process);
+    if (!matches) return false;
+    COPYDATASTRUCT payload{UMV_OPEN_FILE, DWORD((file.size() + 1) * sizeof(wchar_t)),
+                           const_cast<wchar_t*>(file.c_str())};
+    DWORD_PTR accepted = 0;
+    return SendMessageTimeoutW(target, WM_COPYDATA, 0, reinterpret_cast<LPARAM>(&payload),
+                               SMTO_BLOCK | SMTO_ABORTIFHUNG, 120, &accepted) && accepted;
+}
+
 // Explorer supplies the full selection in one Drop call. Each selected file
 // owns an independent viewer and can be opened across directories or formats.
 class OpenSelection final : public IDropTarget {
@@ -139,32 +178,60 @@ public:
     HRESULT STDMETHODCALLTYPE Drop(IDataObject* data,DWORD,POINTL,DWORD* effect) override {
         if(!data || !effect)return E_POINTER;
         *effect=DROPEFFECT_NONE;
-        IShellItemArray* items=nullptr;
-        HRESULT hr=SHCreateShellItemArrayFromDataObject(data,IID_PPV_ARGS(&items));
-        if(FAILED(hr))return hr;
-        DWORD count=0;hr=items->GetCount(&count);
         auto exe=(std::filesystem::path(cover::directory(module)).parent_path().parent_path()/L"umv.exe").wstring();
-        HRESULT result=hr;
-        for(DWORD i=0;i<count;++i){
-            IShellItem* item=nullptr;PWSTR path=nullptr;
-            hr=items->GetItemAt(i,&item);
-            if(SUCCEEDED(hr)){
+        std::vector<std::wstring> paths;
+        FORMATETC format{CF_HDROP,nullptr,DVASPECT_CONTENT,-1,TYMED_HGLOBAL};
+        STGMEDIUM medium{};
+        if(SUCCEEDED(data->GetData(&format,&medium))){
+            const auto drop=static_cast<HDROP>(medium.hGlobal);
+            const auto count=DragQueryFileW(drop,UINT_MAX,nullptr,0);
+            for(UINT i=0;i<count;i++){
+                const UINT len=DragQueryFileW(drop,i,nullptr,0);
+                std::wstring path(len+1,L'\0');
+                if(!len || DragQueryFileW(drop,i,path.data(),len+1)!=len){paths.clear();break;}
+                path.resize(len);
+                paths.push_back(std::move(path));
+            }
+            ReleaseStgMedium(&medium);
+        }
+        if(paths.empty()){
+            IShellItemArray* items=nullptr;
+            HRESULT hr=SHCreateShellItemArrayFromDataObject(data,IID_PPV_ARGS(&items));
+            if(FAILED(hr))return hr;
+            DWORD count=0;
+            hr=items->GetCount(&count);
+            for(DWORD i=0;SUCCEEDED(hr) && i<count;++i){
+                IShellItem* item=nullptr;
+                hr=items->GetItemAt(i,&item);
+                if(FAILED(hr))break;
+                PWSTR path=nullptr;
                 hr=item->GetDisplayName(SIGDN_FILESYSPATH,&path);
+                if(SUCCEEDED(hr) && path)paths.emplace_back(path);
+                CoTaskMemFree(path);
                 item->Release();
             }
-            if(SUCCEEDED(hr)){
-                // Win32 filesystem paths cannot contain a quotation mark.
-                std::wstring args=L"\""+exe+L"\" -- \""+path+L"\"";
-                STARTUPINFOW startup{sizeof(startup)};PROCESS_INFORMATION child{};
-                if(CreateProcessW(exe.c_str(),args.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&startup,&child)){
-                    CloseHandle(child.hThread);CloseHandle(child.hProcess);
-                    *effect=DROPEFFECT_COPY;
-                }else hr=HRESULT_FROM_WIN32(GetLastError());
-                CoTaskMemFree(path);
-            }
-            if(FAILED(hr) && SUCCEEDED(result))result=hr;
+            items->Release();
+            if(FAILED(hr))return hr;
         }
-        items->Release();
+        if(paths.empty())return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);
+        HRESULT result=S_OK;
+        for(const auto& path:paths){
+            if (openPrepared(std::filesystem::path(exe).parent_path(), path)) {
+                *effect = DROPEFFECT_COPY;
+                continue;
+            }
+            std::wstring args=cover::quote(exe)+L" -- "+cover::quote(path);
+            STARTUPINFOW startup{sizeof(startup)};
+            PROCESS_INFORMATION child{};
+            if(!CreateProcessW(exe.c_str(),args.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&startup,&child)){
+                if(SUCCEEDED(result))result=HRESULT_FROM_WIN32(GetLastError());
+                continue;
+            }
+            AllowSetForegroundWindow(child.dwProcessId);
+            CloseHandle(child.hThread);
+            CloseHandle(child.hProcess);
+            *effect=DROPEFFECT_COPY;
+        }
         return result;
     }
 };

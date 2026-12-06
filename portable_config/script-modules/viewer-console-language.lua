@@ -19,6 +19,7 @@ function M.prompt(value) return prompts[value] or value end
 -- titles or arbitrary print-text output. Raw diagnostic files remain intact.
 local diagnostics={
     ["Failed to query swap chain's output information"]='无法查询交换链对应的显示器输出信息。',
+    ["Composition swap chains require DXGI 1.2 or later"]='合成交换链需要 DXGI 1.2 或更高版本。',
     ['Displaying cover art. Use --no-audio-display to prevent this.']='正在显示音频封面；使用 --no-audio-display 可禁用封面显示。',
     ['Using software decoding.']='正在使用软件解码。',
     ['Hardware decoding failed. Falling back to software decoding.']='硬件解码失败，正在改用软件解码。',

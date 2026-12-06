@@ -35,6 +35,7 @@ static const char osd_font_pfb[] =
 #include "sub/ass_mp.h"
 #include "sub/packer.h"
 #include "options/options.h"
+#include "options/m_config_core.h"
 
 
 #define ASS_USE_OSD_FONT "{\\fnmpv-osd-symbols}"
@@ -42,13 +43,11 @@ static const char osd_font_pfb[] =
 static void append_ass(struct ass_state *ass, struct mp_osd_res *res,
                        ASS_Image **img_list, bool *changed);
 
-static void create_ass_renderer(struct osd_state *osd, struct ass_state *ass)
+static void init_ass_renderer(struct osd_state *osd, struct ass_state *ass,
+                              struct osd_style_opts *style)
 {
-    if (ass->render)
-        return;
-
     ass->log = mp_log_new(NULL, osd->log, "libass");
-    ass->library = mp_ass_init(osd->global, osd->opts->osd_style, ass->log);
+    ass->library = mp_ass_init(osd->global, style, ass->log);
     ass_add_font(ass->library, "mpv-osd-symbols", (void *)osd_font_pfb,
                  sizeof(osd_font_pfb) - 1);
 
@@ -56,9 +55,39 @@ static void create_ass_renderer(struct osd_state *osd, struct ass_state *ass)
     if (!ass->render)
         abort();
 
-    mp_ass_configure_fonts(ass->render, osd->opts->osd_style,
-                           osd->global, ass->log);
+    mp_ass_configure_fonts(ass->render, style, osd->global, ass->log);
     ass_set_pixel_aspect(ass->render, 1.0);
+}
+
+// Called only before the standby endpoint accepts files. No media, track,
+// dimensions or user interface content is bound to these font renderers.
+void osd_prepare_renderers(struct osd_state *osd)
+{
+    struct mp_osd_render_opts *opts = mp_get_config_group(osd, osd->global,
+                                                          &mp_osd_render_sub_opts);
+    osd->prepared_style = opts->osd_style;
+    for (int i = 0; i < MP_ARRAY_SIZE(osd->prepared_ass); ++i) {
+        init_ass_renderer(osd, &osd->prepared_ass[i], osd->prepared_style);
+        osd->num_prepared_ass++;
+    }
+}
+
+static void create_ass_renderer(struct osd_state *osd, struct ass_state *ass)
+{
+    if (ass->render)
+        return;
+    struct osd_style_opts *style = osd->opts->osd_style, *old = osd->prepared_style;
+    if (osd->num_prepared_ass && style->font_provider == old->font_provider &&
+        bstr_equals(bstr0(style->font), bstr0(old->font)) &&
+        bstr_equals(bstr0(style->fonts_dir), bstr0(old->fonts_dir))) {
+        struct ass_state *ready = &osd->prepared_ass[--osd->num_prepared_ass];
+        ass->log = ready->log;
+        ass->library = ready->library;
+        ass->render = ready->render;
+        *ready = (struct ass_state){0};
+    } else {
+        init_ass_renderer(osd, ass, style);
+    }
 }
 
 static void destroy_ass_renderer(struct ass_state *ass)
@@ -84,6 +113,8 @@ static void destroy_external(struct osd_external *ext)
 
 void osd_destroy_backend(struct osd_state *osd)
 {
+    for (int i = 0; i < osd->num_prepared_ass; i++)
+        destroy_ass_renderer(&osd->prepared_ass[i]);
     for (int n = 0; n < MAX_OSD_PARTS; n++) {
         struct osd_object *obj = osd->objs[n];
         destroy_ass_renderer(&obj->ass);

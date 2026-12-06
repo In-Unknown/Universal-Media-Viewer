@@ -77,9 +77,6 @@ IDXGIAdapter1 *mp_get_dxgi_adapter(struct mp_log *log,
 
 bool mp_dxgi_output_desc_from_hwnd(struct mp_dxgi_factory_ctx *ctx,
                                    HWND hwnd, DXGI_OUTPUT_DESC1 *desc);
-bool mp_dxgi_output_desc_from_swapchain(struct mp_dxgi_factory_ctx *ctx,
-                                        IDXGISwapChain *swapchain,
-                                        DXGI_OUTPUT_DESC1 *desc);
 
 // Returns the system SDR white level for the monitor the window is on, in nits,
 // or 0 if unknown.
@@ -99,7 +96,10 @@ bool mp_d3d11_create_present_device(struct mp_log *log,
                                     ID3D11Device **dev_out);
 
 struct d3d11_swapchain_opts {
+    // Display window, also for composition chains hosted in a desktop window.
+    // External composition has no known display window.
     HWND window;
+    bool composition;
     int width;
     int height;
     DXGI_FORMAT format;

@@ -79,21 +79,24 @@ inline std::vector<Signature> signatures(const std::filesystem::path& directory)
     }
     return result;
 }
-inline Content probe(const std::filesystem::path& directory,const std::filesystem::path& source){
+inline Content signature(const std::filesystem::path& directory,const std::string& head){
     // Each consumer runs from one installation; parse shared rules once.
     static const auto rules=signatures(directory);
-    std::ifstream file(source,std::ios::binary);char data[4096]{};file.read(data,sizeof(data));
-    std::string head(data,size_t(file.gcount()));
     for(const auto& rule:rules){bool matches=true;
         for(const auto& test:rule.tests)if(test.first+test.second.size()>head.size()||head.compare(test.first,test.second.size(),test.second)) {matches=false;break;}
-        if(matches){
-            if(rule.content.format=="tif"){
-                if(dngHeader(head))return {"raw","image","DNG camera RAW"};
-                if(cameraHint(directory,source))return {"raw","image","Camera RAW / TIFF"};
-            }
-            return rule.content;
-        }
+        if(matches)return rule.content;
     }
+    return {};
+}
+inline Content probe(const std::filesystem::path& directory,const std::filesystem::path& source){
+    std::ifstream file(source,std::ios::binary);char data[4096]{};file.read(data,sizeof(data));
+    std::string head(data,size_t(file.gcount()));
+    auto match=signature(directory,head);
+    if(match.format=="tif"){
+        if(dngHeader(head))return {"raw","image","DNG camera RAW"};
+        if(cameraHint(directory,source))return {"raw","image","Camera RAW / TIFF"};
+    }
+    if(!match.format.empty())return match;
     if(svgRoot(head))return {"svg","image","SVG"};
     auto raster=legacyRaster(head);
     if(raster=="gem")return {"gem","image","GEM raster"};

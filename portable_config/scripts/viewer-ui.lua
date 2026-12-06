@@ -155,16 +155,28 @@ local function copy_selection_or_media()
     if info_text.selected() then info_text.copy()
     else mp.commandv('script-message-to','viewer_clipboard','copy') end
 end
+local sync_info_keys
 local function toggle_info()
     if audio_mode then mp.commandv('script-message-to','viewer_audio','toggle-info');return end
     image_zoom.cancel()
     info=not info;drawer_scroll=0;scrolling:reset(0);if scrolling.loop then scrolling.loop.stop() end
     info_text.clear()
-    if info then mp.add_forced_key_binding('Ctrl+c','viewer-copy-info',copy_selection_or_media)
-    else mp.remove_key_binding('viewer-copy-info') end
+    sync_info_keys()
     if info and not image_mode then video_sections=video_info.read();last_info_refresh=mp.get_time() end
     mp.set_property_native('user-data/viewer/info-visible',info)
     update_layout()
+end
+sync_info_keys=function()
+    local editing=mp.get_property_native('user-data/mpv/console/open',false)
+    if not editing and mp.get_property('path') then
+        mp.add_forced_key_binding('i','viewer-info',toggle_info)
+        mp.add_forced_key_binding('I','viewer-info-shift',toggle_info)
+    else
+        mp.remove_key_binding('viewer-info')
+        mp.remove_key_binding('viewer-info-shift')
+    end
+    if info and not editing then mp.add_forced_key_binding('Ctrl+c','viewer-copy-info',copy_selection_or_media)
+    else mp.remove_key_binding('viewer-copy-info') end
 end
 local function button_at(x,y)
     local d,s,top,bw,bottom=geometry()
@@ -254,7 +266,7 @@ local function on_left(e)
             if bar and not e.canceled and math.abs(mouse.x-dragging.x)+math.abs(mouse.y-dragging.y)<=4*s then queue_pause_click() end
             image_zoom.drag_to(dragging.pose,mouse.x-dragging.x,mouse.y-dragging.y)
         end
-        if dragging and dragging.button and button_at(mouse.x,mouse.y)==dragging.button then
+        if not e.canceled and dragging and dragging.button and button_at(mouse.x,mouse.y)==dragging.button then
             local b=dragging.button
             if b==1 then mp.set_property_native('window-minimized',true)
             elseif b==2 then toggle_window_size()
@@ -278,16 +290,28 @@ local function on_left(e)
     end
     update_input();render()
 end
+local info_button_area=window.left_button_area('console-footer-info',on_left)
+local info_close_area=window.left_button_area('console-close-info',on_left)
 update_input=function()
     if audio_mode then
+        info_button_area();info_close_area()
         if bound then mp.remove_key_binding('viewer-left');mp.remove_key_binding('viewer-double');bound=false end
         return
     end
     local d,s,top,bw,bottom=geometry()
-    local modal=mp.get_property_native('user-data/mpv/console/open',false) or mp.get_property_native('user-data/viewer/context-menu-open',false)
+    local console_open=mp.get_property_native('user-data/mpv/console/open',false)
+    local menu_open=mp.get_property_native('user-data/viewer/context-menu-open',false)
+    local modal=console_open or menu_open
+    if image_mode and console_open and not menu_open and mp.get_property_native('user-data/mpv/console/command-input',false) then
+        info_button_area(d.w-bw,d.h-bottom,bw,bottom)
+        local p=drawer()
+        if p then info_close_area(p.x+p.w-48*s,p.y,48*s,p.header) else info_close_area() end
+    else
+        info_button_area();info_close_area()
+    end
     local chrome_button=button_at(mouse.x,mouse.y)
-    local console_chrome=mp.get_property_native('user-data/mpv/console/open',false)
-        and mouse.hover and chrome_button and chrome_button>=1 and chrome_button<=3
+    local console_chrome=console_open and not menu_open and mouse.hover and chrome_button
+        and chrome_button<=3
     local active=console_chrome or (not modal and (image_mode or info or (mouse.hover and mouse.y<top and top_visible()) or in_box(mouse.x,mouse.y,volume_box())))
     if active and not bound then
         mp.add_forced_key_binding('MBTN_LEFT','viewer-left',on_left,{complex=true})
@@ -687,7 +711,7 @@ mp.register_script_message('file-mode',function(mode)
     audio_mode=mode=='audio'
     scrolling:reset(0);scrolling.loop.stop()
     image_mode=mode=='image';dragging=nil;info=keep_info;drawer_scroll=0;volume_until=0;chrome_until=mp.get_time()+2
-    info_text.clear();mp.remove_key_binding('viewer-copy-info')
+    info_text.clear()
     -- Image initialization owns its per-source camera, including cached poses.
     -- A late mode notification must not reset a prepared revisit to fit.
     if not image_mode then reset_view() end
@@ -721,8 +745,7 @@ mp.register_script_message('file-mode',function(mode)
     end
     metadata.size=size;metadata.name=mp.get_property('filename','');metadata.path=path;metadata.localfile=file~=nil
     if file and file.mtime then metadata.date=os.date('%Y年%m月%d日',file.mtime);metadata.time=os.date('%H:%M',file.mtime) end
-    mp.add_forced_key_binding('i','viewer-info',toggle_info)
-    mp.add_forced_key_binding('I','viewer-info-shift',toggle_info)
+    sync_info_keys()
     mp.set_property_native('user-data/viewer/metadata',metadata)
     image_index,image_total=media.image_position()
     mp.set_property_native('user-data/viewer/image-position',{index=image_index,total=image_total})
@@ -784,8 +807,10 @@ mp.observe_property('user-data/viewer/playlist-rebuilding','bool',function(_,v) 
 mp.observe_property('filename','native',render)
 mp.observe_property('user-data/mpv/console/open','native',function(_,visible)
     if visible then volume_until=0;dragging=nil end
+    sync_info_keys()
     update_input();render()
 end)
+mp.observe_property('user-data/mpv/console/command-input','bool',update_input)
 mp.observe_property('user-data/viewer/context-menu-open','bool',function(_,visible)
     if visible then volume_until=0;dragging=nil;image_zoom.cancel() end
     update_input();render()

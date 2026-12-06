@@ -233,22 +233,10 @@ void reinit_video_chain_src(struct MPContext *mpctx, struct track *track)
 {
     mp_assert(!mpctx->vo_chain);
 
-    if (!mpctx->video_out) {
-        struct vo_extra ex = {
-            .input_ctx = mpctx->input,
-            .osd = mpctx->osd,
-            .encode_lavc_ctx = mpctx->encode_lavc_ctx,
-            .wakeup_cb = mp_wakeup_core_cb,
-            .wakeup_ctx = mpctx,
-        };
-        mpctx->video_out = init_best_video_out(mpctx->global, &ex);
-        if (!mpctx->video_out) {
-            MP_FATAL(mpctx, "Error opening/initializing "
-                    "the selected video_out (--vo) device.\n");
-            mpctx->error_playing = MPV_ERROR_VO_INIT_FAILED;
-            goto err_out;
-        }
-        mpctx->mouse_cursor_visible = true;
+    if (!mp_prepare_video_out(mpctx)) {
+        MP_FATAL(mpctx, "Error opening/initializing the selected video_out (--vo) device.\n");
+        mpctx->error_playing = MPV_ERROR_VO_INIT_FAILED;
+        goto err_out;
     }
 
     update_window_title(mpctx, true);

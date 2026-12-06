@@ -86,6 +86,9 @@ struct osd_state {
     struct stats_ctx *stats;
 
     struct mp_draw_sub_cache *draw_cache;
+    struct ass_state prepared_ass[2];
+    struct osd_style_opts *prepared_style;
+    int num_prepared_ass;
 };
 
 // defined in osd_libass.c

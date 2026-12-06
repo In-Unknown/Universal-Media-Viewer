@@ -26,11 +26,13 @@ unsigned int __stdcall GetDpiForWindow(VIEW_HWND);
 int __stdcall GetSystemMetricsForDpi(int, unsigned int);
 int __stdcall MultiByteToWideChar(unsigned int, unsigned long, const char *, int, wchar_t *, int);
 uintptr_t __stdcall SetClassLongPtrW(VIEW_HWND, int, intptr_t);
+unsigned int __stdcall RegisterWindowMessageW(const wchar_t *);
 int __stdcall PostMessageW(VIEW_HWND, unsigned int, uintptr_t, intptr_t);
 int __stdcall GetCursorPos(VIEW_POINT *);
 ]]
 local u = ffi.load('user32')
 local k = ffi.load('kernel32')
+local image_fit=assert(loadfile(mp.find_config_file('script-modules/viewer-image-fit.lua')))()
 local M = {}
 local window, last_cursor, original_cursor
 local cursors={}
@@ -92,24 +94,33 @@ function M.display_scale()
 end
 function M.prepare_image_window(width,height)
     if not width or not height or width<=0 or height<=0 then return end
+    local w=hwnd()
+    local monitor
+    if w then
+        monitor=u.MonitorFromWindow(w,2)
+    else
+        local point=ffi.new('VIEW_POINT');u.GetCursorPos(point)
+        monitor=u.MonitorFromPoint(point,2)
+    end
+    local mon=ffi.new('VIEW_MONITOR');mon.cbSize=ffi.sizeof(mon)
+    if u.GetMonitorInfoW(monitor,mon)==0 then return end
+    local mw,mh=mon.rcMonitor.right-mon.rcMonitor.left,mon.rcMonitor.bottom-mon.rcMonitor.top
+    -- Before the VO exists, display-width and display-height are unavailable.
+    mp.set_property_native('user-data/viewer/image-screen',{w=mw,h=mh})
     if mp.get_property_native('user-data/viewer/window-fitted',false) then return end
     if mp.get_property('geometry','')~='' then
         mp.set_property_native('user-data/viewer/window-fitted',true)
         return
     end
     if mp.get_property_native('fullscreen') or mp.get_property_native('window-maximized') then return end
-    local point=ffi.new('VIEW_POINT');u.GetCursorPos(point)
-    local mon=ffi.new('VIEW_MONITOR');mon.cbSize=ffi.sizeof(mon)
-    if u.GetMonitorInfoW(u.MonitorFromPoint(point,2),mon)==0 then return end
-    local w=hwnd();local dpi=w and u.GetDpiForWindow(w) or u.GetDpiForSystem()
+    local dpi=w and u.GetDpiForWindow(w) or u.GetDpiForSystem()
     local chrome=math.floor(84*tonumber(dpi)/96+.5)
-    local aspect=width/height;local cropped=aspect>20/9 or aspect<9/20
-    aspect=math.max(9/20,math.min(20/9,aspect))
-    local preferred=cropped and (width/height>20/9 and height or width/aspect) or math.huge
+    local cropped=image_fit.edge(width,height,image_fit.limit(mw),image_fit.limit(mh))
+    local aspect,preferred=image_fit.window(width,height,cropped)
     local area=cropped and mon.rcMonitor or mon.rcWork
     local maxw=(area.right-area.left)*(cropped and .70 or .88)
     local maxh=(area.bottom-area.top)*(cropped and .80 or .88)-chrome
-    local ih=math.min(preferred,maxh,maxw/aspect)
+    local ih=math.min(preferred or math.huge,maxh,maxw/aspect)
     local ww,hh=math.floor(ih*aspect+.5),math.floor(ih+.5)+chrome
     -- Set the creation size before VO exists, never size from the square packet.
     mp.set_property('geometry',string.format('%dx%d',ww,hh))
@@ -152,14 +163,10 @@ function M.fit(aspect,chrome,preferred_height,max_width_ratio,max_height_ratio)
     return result
 end
 M.handle=hwnd
+local caption_drag_message=u.RegisterWindowMessageW(wide('UMV.BeginCaptionDrag.v1'))
 function M.begin_drag()
-    local w=hwnd();if not w then return false end
-    local p=ffi.new('VIEW_POINT');if u.GetCursorPos(p)==0 then return false end
-    -- Ask the owning window thread to run the standard Windows caption drag.
-    -- No Lua callbacks or cross-thread WndProc replacement are involved.
-    local packed=(tonumber(p.x)%65536)+(tonumber(p.y)%65536)*65536
-    u.PostMessageW(w,0x1F,0,0) -- WM_CANCELMODE releases mpv's client mouse capture.
-    return u.PostMessageW(w,0xA1,2,packed)~=0 -- WM_NCLBUTTONDOWN / HTCAPTION
+    local w=hwnd()
+    return w and caption_drag_message~=0 and u.PostMessageW(w,caption_drag_message,0,0)~=0
 end
 function M.fill_maximized_workarea()
     local scene=package.loaded['viewer-scene']

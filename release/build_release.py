@@ -17,6 +17,7 @@ import urllib.request
 import zipfile
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
+import release_cleanup
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "release" / "dist"
@@ -73,7 +74,7 @@ def runtime_path(path: PurePosixPath) -> bool:
     if not parts or parts[0] in {"native", "task-records", "release"}:
         return False
     if len(parts) == 1:
-        return path.name not in {"mpv.exe", "mpv.com", "mpv-register.bat", "mpv-unregister.bat"} and path.suffix.lower() in {".exe", ".dll", ".com", ".bat", ".md"}
+        return path.name not in {"AGENTS.md", "mpv.exe", "mpv.com", "mpv-register.bat", "mpv-unregister.bat"} and path.suffix.lower() in {".exe", ".dll", ".com", ".bat", ".md"}
     if parts[0] != "portable_config" or len(parts) < 2:
         return False
     if parts[1] in {"cache", "tests", "watch_later"}:
@@ -107,6 +108,8 @@ def build_popup():
 
 
 def local_file(path: PurePosixPath) -> Path:
+    if path == PurePosixPath("umv-standby.exe"):
+        return RUNTIME / "umv.exe"
     if path == POPUP:
         return RUNTIME / path
     candidate = (RUNTIME if len(path.parts) == 1 and path.suffix.lower() in {".exe", ".dll", ".com"} else ROOT).joinpath(*path.parts)
@@ -178,6 +181,8 @@ def validate_runtime(paths: set[PurePosixPath]) -> None:
         PurePosixPath("portable_config/scripts/viewer-association-maintenance.lua"),
         PurePosixPath("portable_config/windows/ensure-media-tools.ps1"),
         PurePosixPath("portable_config/windows/install-shell.ps1"),
+        PurePosixPath("portable_config/windows/explorer-alert-policy.ps1"),
+        PurePosixPath("portable_config/windows/portable-cleanup.ps1"),
         PurePosixPath("portable_config/windows/install-association-guard.ps1"),
         PurePosixPath("portable_config/windows/uninstall-runtime.ps1"),
         PurePosixPath("portable_config/windows/media-association-guard.exe"),
@@ -251,7 +256,8 @@ def prepare_native_runtime() -> None:
     try:
         validate()
     except (OSError, ValueError, KeyError, RuntimeError):
-        subprocess.run([sys.executable, str(ROOT / "native/mpv/verify-runtime.py")], cwd=ROOT, check=True)
+        test_python = os.environ.get("UMV_TEST_PYTHON", sys.executable)
+        subprocess.run([test_python, str(ROOT / "native/mpv/verify-runtime.py")], cwd=ROOT, check=True)
     subprocess.run([sys.executable, str(ROOT / "native/mpv/deploy-runtime.py")], cwd=ROOT, check=True)
 
 
@@ -372,7 +378,7 @@ def validate_powershell_scripts() -> None:
         raise RuntimeError("Windows PowerShell syntax check failed: " + result.stderr.strip())
 
 
-def upload(repo: str, tag: str, commit: str, assets: list[Path], publish: bool) -> None:
+def upload(repo: str, tag: str, commit: str, assets: list[Path], publish: bool) -> list[dict]:
     token = github_token()
     base = f"https://api.github.com/repos/{repo}/releases"
     release = None
@@ -415,6 +421,7 @@ def upload(repo: str, tag: str, commit: str, assets: list[Path], publish: bool) 
     if publish and release.get("draft"):
         api("PATCH", base + "/" + str(release["id"]), token, b'{"draft":false}')
     print("Release:", release["html_url"])
+    return api("GET", base + "/" + str(release["id"]) + "/assets?per_page=100", token)
 
 
 def main() -> None:
@@ -455,7 +462,7 @@ def main() -> None:
     tracked.update((POPUP.with_suffix(".c"), POPUP.with_name("viewer-menu-drawing.lua")))
     runtime = {path for path in tracked if runtime_path(path)}
     runtime.update(PurePosixPath(file.name) for file in RUNTIME.glob("*.dll") if file.is_file())
-    runtime.update((PurePosixPath("umv.exe"), POPUP))
+    runtime.update((PurePosixPath("umv.exe"), PurePosixPath("umv-standby.exe"), POPUP))
     runtime.update(verified_media_tools())
     runtime.update(verified_document_runtime())
     runtime.update(verified_vector_runtime())
@@ -485,7 +492,9 @@ def main() -> None:
     for path in artifacts:
         print(path.name, path.stat().st_size, "bytes")
     if args.upload:
-        upload(args.repo or repository(), args.tag or "v" + version, commit, artifacts, args.publish)
+        assets = upload(args.repo or repository(), args.tag or "v" + version, commit, artifacts, args.publish)
+        release_cleanup.uploaded(output, version, assets)
+        release_cleanup.cleanup(output, version, ROOT / "release/local-deployment.json")
 
 
 if __name__ == "__main__":

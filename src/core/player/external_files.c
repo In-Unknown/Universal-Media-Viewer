@@ -50,6 +50,16 @@ static int test_cover_filename(bstr fname, char **cover_files)
     return -idx - 1;
 }
 
+static int search_fuzziness(MPOpts *opts, int type)
+{
+    switch (type) {
+    case STREAM_SUB:   return opts->sub_auto;
+    case STREAM_AUDIO: return opts->audiofile_auto;
+    case STREAM_VIDEO: return opts->coverart_auto;
+    default:           return -1;
+    }
+}
+
 static int compare_filename(const void *a, const void *b)
 {
     const struct subfn *s1 = a;
@@ -96,35 +106,33 @@ static void append_dir_external_files(struct mpv_global *global, struct MPOpts *
     mp_verbose(log, "Loading external files in %.*s\n", BSTR_P(path));
     struct dirent *de;
     while ((de = readdir(d))) {
-        void *tmpmem2 = talloc_new(tmpmem);
         struct bstr den = bstr0(de->d_name);
+        // Unicode normalization cannot change an ASCII extension. Discard
+        // irrelevant entries before allocating and normalizing their names.
+        bstr ext = mp_get_ext(den);
+        int type = test_ext(opts, ext);
+        bool ascii = true;
+        for (size_t i = 0; i < ext.len; i++)
+            ascii &= ext.start[i] < 128;
+        if (ascii && (search_fuzziness(opts, type) < 0 ||
+                      (limit_type >= 0 && limit_type != type)))
+            continue;
+        void *tmpmem2 = talloc_new(tmpmem);
         struct bstr dename = mp_iconv_to_utf8(log, den,
                                               "UTF-8-MAC", MP_NO_LATIN1_FALLBACK);
         // retrieve various parts of the filename
         struct bstr tmp_fname_noext = bstrdup(tmpmem2, mp_strip_ext(dename));
-        struct bstr tmp_fname_ext = mp_get_ext(dename);
         struct bstr tmp_fname_trim = bstr_strip(tmp_fname_noext);
 
         if (den.start != dename.start)
             talloc_steal(tmpmem2, dename.start);
 
         // check what it is (most likely)
-        int type = test_ext(opts, tmp_fname_ext);
-        char **langs = NULL;
-        int fuzz = -1;
-        switch (type) {
-        case STREAM_SUB:
-            langs = opts->stream_lang[type];
-            fuzz = opts->sub_auto;
-            break;
-        case STREAM_AUDIO:
-            langs = opts->stream_lang[type];
-            fuzz = opts->audiofile_auto;
-            break;
-        case STREAM_VIDEO:
-            fuzz = opts->coverart_auto;
-            break;
-        }
+        if (den.start != dename.start)
+            type = test_ext(opts, mp_get_ext(dename));
+        int fuzz = search_fuzziness(opts, type);
+        char **langs = type == STREAM_AUDIO || type == STREAM_SUB
+                       ? opts->stream_lang[type] : NULL;
 
         if (fuzz < 0 || (limit_type >= 0 && limit_type != type))
             goto next_file;

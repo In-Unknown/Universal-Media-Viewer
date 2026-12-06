@@ -15,6 +15,7 @@
 #include "association-policy.h"
 #include "association-registry.h"
 #include "association-backend.h"
+#include "standby-player.h"
 namespace {
 std::filesystem::path directory(){wchar_t path[32768];DWORD n=GetModuleFileNameW(nullptr,path,32768);if(!n||n>=32768)return {};return std::filesystem::path(path).parent_path();}
 std::wstring userId(){HANDLE token=nullptr;if(!OpenProcessToken(GetCurrentProcess(),TOKEN_QUERY,&token))return {};DWORD bytes=0;GetTokenInformation(token,TokenUser,nullptr,0,&bytes);std::vector<BYTE> data(bytes);bool ok=GetTokenInformation(token,TokenUser,data.data(),bytes,&bytes)!=0;CloseHandle(token);if(!ok)return {};LPWSTR sid=nullptr;if(!ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(data.data())->User.Sid,&sid))return {};std::wstring result=sid;LocalFree(sid);return result;}
@@ -28,6 +29,54 @@ void removeOwnedValue(const std::wstring& path,const wchar_t* name,const std::ws
            !_wcsicmp(value.data(),expected.c_str()))RegDeleteValueW(key,name);
     }
     RegCloseKey(key);
+}
+void requestCleanupTask(const std::wstring& name){
+    wchar_t systemDir[MAX_PATH];
+    const auto length=GetSystemDirectoryW(systemDir,MAX_PATH);
+    if(length && length<MAX_PATH){
+        const auto scheduler=std::filesystem::path(systemDir)/L"schtasks.exe";
+        std::wstring args=L"schtasks.exe /Run /TN \""+name+L"\"";
+        STARTUPINFOW startup{};startup.cb=sizeof(startup);
+        PROCESS_INFORMATION child{};
+        if(CreateProcessW(scheduler.c_str(),args.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,systemDir,&startup,&child)){
+            CloseHandle(child.hThread);CloseHandle(child.hProcess);
+        }
+    }
+}
+// Repeated opens normally need only a registry read and an event lookup.
+// Only the first open after installation, or a stopped watcher, needs PowerShell.
+int ensureMaintenance(const std::filesystem::path& dir,const std::wstring& sid,const std::wstring& stem){
+    HANDLE lock=CreateMutexW(nullptr,FALSE,(stem+L"-bootstrap").c_str());
+    if(!lock)return 1;
+    const DWORD held=WaitForSingleObject(lock,INFINITE);
+    if(held!=WAIT_OBJECT_0 && held!=WAIT_ABANDONED){CloseHandle(lock);return 1;}
+    const auto marker=dir.parent_path()/L"cache"/L"associations"/(L"bootstrap-v1-"+sid);
+    const auto expected=L"\""+(dir/L"media-association-guard.exe").wstring()+L"\" --watch";
+    HANDLE watch=OpenEventW(SYNCHRONIZE,FALSE,(stem+L"-stop").c_str());
+    const bool ready=watch && GetFileAttributesW(marker.c_str())!=INVALID_FILE_ATTRIBUTES &&
+        !_wcsicmp(associations::readValue(HKEY_CURRENT_USER,L"Software\\Microsoft\\Windows\\CurrentVersion\\Run",L"UMV Associations").c_str(),expected.c_str());
+    if(watch)CloseHandle(watch);
+    DWORD code=0;
+    if(!ready){
+        wchar_t sys[MAX_PATH];
+        const auto len=GetSystemDirectoryW(sys,MAX_PATH);
+        code=1;
+        if(len && len<MAX_PATH){
+            auto shell=std::filesystem::path(sys)/L"WindowsPowerShell"/L"v1.0"/L"powershell.exe";
+            auto cmd=L"\""+shell.wstring()+L"\" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File \""+
+                     (dir/L"install-association-guard.ps1").wstring()+L"\" -Bootstrap";
+            STARTUPINFOW si{};si.cb=sizeof(si);
+            PROCESS_INFORMATION pi{};
+            if(CreateProcessW(shell.c_str(),cmd.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,sys,&si,&pi)){
+                CloseHandle(pi.hThread);
+                WaitForSingleObject(pi.hProcess,INFINITE);
+                GetExitCodeProcess(pi.hProcess,&code);
+                CloseHandle(pi.hProcess);
+            }
+        }
+    }
+    ReleaseMutex(lock);CloseHandle(lock);
+    return code==0?0:1;
 }
 void cleanupRemovedPlayer(const std::filesystem::path& dir,const associations::Policy* policy){
     const auto root=dir.parent_path().parent_path();
@@ -43,6 +92,10 @@ void cleanupRemovedPlayer(const std::filesystem::path& dir,const associations::P
                 removeOwnedValue(base+L"\\shell\\open",L"MultiSelectModel",L"Player");
             }
             removeOwnedValue(base+L"\\shell\\open\\command",L"",command);
+            if(id!=L"mpv.exe" && id!=L"Applications\\mpv.exe")
+                removeOwnedValue(base+L"\\Application",L"ApplicationName",L"通用媒体视听器");
+            if(id==L"io.mpv.file" || id==L"Applications\\umv.exe")
+                removeOwnedValue(base,L"FriendlyAppName",L"通用媒体视听器");
             removeOwnedValue(base+L"\\DefaultIcon",L"",L"%1");
             removeOwnedValue(base+L"\\shellex\\IconHandler",L"",policy->icon);
         }
@@ -54,6 +107,8 @@ void cleanupRemovedPlayer(const std::filesystem::path& dir,const associations::P
     }
     removeOwnedValue(L"Software\\RegisteredApplications",L"通用媒体视听器",L"Software\\mpv-viewer\\Capabilities");
     removeOwnedValue(L"Software\\RegisteredApplications",L"mpv Viewer",L"Software\\mpv-viewer\\Capabilities");
+    removeOwnedValue(L"Software\\mpv-viewer\\Capabilities",L"ApplicationName",L"通用媒体视听器");
+    removeOwnedValue(L"Software\\mpv-viewer\\Capabilities",L"ApplicationDescription",L"Universal Media Viewer (UMV)");
     for(const auto& format:policy->formats){
         const auto& ext=format.first;const auto& kind=format.second;
         const auto cls=L"Software\\Classes\\."+ext;
@@ -136,8 +191,23 @@ struct Runner {
 }
 int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
     auto dir=directory();auto sid=userId();if(dir.empty()||sid.empty())return 1;
-    int argc=0;LPWSTR* argv=CommandLineToArgvW(GetCommandLineW(),&argc);std::wstring mode=argc>1?argv[1]:L"--once";LocalFree(argv);
+    int argc=0;LPWSTR* argv=CommandLineToArgvW(GetCommandLineW(),&argc);
+    std::wstring mode=argc>1?argv[1]:L"--once";
+    std::filesystem::path removedRoot=argc==3?argv[2]:L"";
+    LocalFree(argv);
+    if(mode==L"--cleanup-removed"){
+        if(!removedRoot.is_absolute() || removedRoot==removedRoot.root_path())return 2;
+        if(GetFileAttributesW((removedRoot/L"umv.exe").c_str())!=INVALID_FILE_ATTRIBUTES)return 1;
+        const DWORD error=GetLastError();
+        if(error!=ERROR_FILE_NOT_FOUND && error!=ERROR_PATH_NOT_FOUND)return 1;
+        try{
+            const auto policy=associations::Policy::load(dir);
+            cleanupRemovedPlayer(removedRoot/L"portable_config"/L"windows",&policy);
+            return 0;
+        }catch(const std::exception&){return 1;}
+    }
     auto stem=L"Local\\mpv-media-association-"+sid;
+    if(mode==L"--bootstrap")return ensureMaintenance(dir,sid,stem);
     if(mode==L"--stop"){HANDLE event=OpenEventW(EVENT_MODIFY_STATE,FALSE,(stem+L"-stop").c_str());if(event){SetEvent(event);CloseHandle(event);}return 0;}
     Runner runner;runner.dir=dir;
     if(mode==L"--once")return runner.run()?0:1;
@@ -150,13 +220,25 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
     DWORD eventCount=events[4]&&events[4]!=INVALID_HANDLE_VALUE?5:4;
     for(int i=0;i<3&&ok;++i)if(RegCreateKeyExW(HKEY_CURRENT_USER,paths[i],0,nullptr,0,KEY_NOTIFY,nullptr,&keys[i],nullptr)!=ERROR_SUCCESS)ok=false;
     if(ok){
+        std::thread standbyThread(standby::supervise, dir.parent_path().parent_path(), events[0]);
         for(int i=0;i<3;++i)RegNotifyChangeKeyValue(keys[i],TRUE,REG_NOTIFY_CHANGE_NAME|REG_NOTIFY_CHANGE_LAST_SET,events[i+1],TRUE);
         auto player=dir.parent_path().parent_path()/L"umv.exe";ULONGLONG missingSince=0;
         if(GetFileAttributesW(player.c_str())!=INVALID_FILE_ATTRIBUTES)runner.run();
         while(true){DWORD result=WaitForMultipleObjects(eventCount,events,FALSE,5000);if(result==WAIT_OBJECT_0||result==WAIT_FAILED)break;
             if(GetFileAttributesW(player.c_str())==INVALID_FILE_ATTRIBUTES){
+                const DWORD error=GetLastError();
+                if((error!=ERROR_FILE_NOT_FOUND && error!=ERROR_PATH_NOT_FOUND) ||
+                   GetFileAttributesW(player.root_path().c_str())==INVALID_FILE_ATTRIBUTES){
+                    missingSince=0;
+                    continue;
+                }
                 if(!missingSince)missingSince=GetTickCount64();
-                if(GetTickCount64()-missingSince>=5000){cleanupRemovedPlayer(dir,runner.policy.get());break;}
+                if(GetTickCount64()-missingSince>=5000){
+                    cleanupRemovedPlayer(dir,runner.policy.get());
+                    requestCleanupTask(L"UMV Explorer association notifications");
+                    requestCleanupTask(L"UMV portable cleanup "+sid);
+                    break;
+                }
                 continue;
             }
             missingSince=0;
@@ -167,6 +249,8 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,PWSTR,int){
             if(WaitForSingleObject(events[0],100)==WAIT_OBJECT_0)break;
             runner.run();
         }
+        SetEvent(events[0]);
+        standbyThread.join();
     }
     for(auto key:keys)if(key)RegCloseKey(key);
     for(int i=0;i<4;++i)if(events[i])CloseHandle(events[i]);

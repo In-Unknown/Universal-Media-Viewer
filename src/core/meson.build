@@ -546,6 +546,7 @@ if features['win32-desktop']
                      'osdep/language-win.c',
                      'osdep/terminal-win.c',
                      'osdep/w32_register.c',
+                     'osdep/win32/viewer_standby.c',
                      'video/out/w32_common.c',
                      'video/out/win32/displayconfig.c',
                      'video/out/win32/droptarget.c',

@@ -31,6 +31,12 @@
 //!PARAM source_aspect
 //!TYPE DYNAMIC float
 1
+//!PARAM fit_limit_x
+//!TYPE DYNAMIC float
+0
+//!PARAM fit_limit_y
+//!TYPE DYNAMIC float
+0
 //!PARAM auto_view
 //!TYPE DYNAMIC float
 1
@@ -67,7 +73,9 @@ void hook() {
 //!BIND VIEWER_FRAME_SOURCE
 //!DESC Viewer subpixel image transform
 vec4 hook() {
-    vec2 target=1.0/fwidth(HOOKED_pos);
+    // Match OUTPUT.w/h: rotation can reverse a target axis. UV derivatives
+    // vary between columns and cannot measure a frame-wide pixel extent.
+    vec2 target=abs(target_size);
     bool packet=all(equal(textureSize(HOOKED_raw,0),ivec2(1024,1025)));
     if(packet)packet=all(equal(texelFetch(HOOKED_raw,ivec2(1,0),0).rg,vec2(877,319)));
     if(packet){
@@ -81,7 +89,10 @@ vec4 hook() {
     vec2 pos=(HOOKED_pos*target-vec2(margin_left,margin_top))/size;
     if(any(lessThan(pos,vec2(0)))||any(greaterThan(pos,vec2(1))))return vec4(0);
     vec2 reference=max(vec2(1),vec2(layout_width,layout_height));
-    bool crop=source_aspect>20.0/9.0||source_aspect<9.0/20.0;
+    vec2 source=HOOKED_size;
+    bool wide=source.x*9.0>source.y*20.0 && fit_limit_x>0.0 && source.x>fit_limit_x;
+    bool tall=source.y*9.0>source.x*20.0 && fit_limit_y>0.0 && source.y>fit_limit_y;
+    bool crop=wide||tall;
     float fit=crop?max(size.y,size.x/source_aspect):min(size.y,size.x/source_aspect);
     float oldFit=crop?max(reference.y,reference.x/source_aspect):min(reference.y,reference.x/source_aspect);
     vec2 span=vec2(span_x,span_y)*reference/size*(fit/oldFit);
@@ -89,12 +100,11 @@ vec4 hook() {
     if(auto_view>0.5){
         // Derive initial fit from THIS frame, not the asynchronously published
         // dimensions of the next file. Old/new frames both retain their aspect.
-        float aspect=HOOKED_size.x/HOOKED_size.y;
-        bool cropped=aspect>20.0/9.0||aspect<9.0/20.0;
-        float height=cropped?max(size.y,size.x/aspect):min(size.y,size.x/aspect);
+        float aspect=source.x/source.y;
+        float height=crop?max(size.y,size.x/aspect):min(size.y,size.x/aspect);
         span=vec2(height*aspect,height)/size;center=vec2(.5);
-        if(aspect>20.0/9.0)center.x=image_rotation>=180.0?1.0-span.x*.5:span.x*.5;
-        if(aspect<9.0/20.0)center.y=(image_rotation==90.0||image_rotation==180.0)?1.0-span.y*.5:span.y*.5;
+        if(wide)center.x=image_rotation>=180.0?1.0-span.x*.5:span.x*.5;
+        if(tall)center.y=(image_rotation==90.0||image_rotation==180.0)?1.0-span.y*.5:span.y*.5;
     }
     vec2 uv = (pos - center) / span + 0.5;
     vec2 pixel = 1.0/(size*span);
@@ -120,25 +130,26 @@ vec4 hook() {
 //!COMPONENTS 4
 //!DESC Viewer image coverage over native canvas
 vec4 hook() {
-    vec2 target=1.0/fwidth(HOOKED_pos);
+    vec2 target=abs(target_size);
     if(imageLoad(VIEWER_FRAME_SOURCE,ivec2(0)).z>0.5)return HOOKED_tex(HOOKED_pos);
     vec2 size=max(vec2(1),target-vec2(margin_left+margin_right,margin_top+margin_bottom));
     vec2 pos=(HOOKED_pos*target-vec2(margin_left,margin_top))/size;
     if(any(lessThan(pos,vec2(0)))||any(greaterThan(pos,vec2(1))))return vec4(0);
     vec2 reference=max(vec2(1),vec2(layout_width,layout_height));
-    bool crop=source_aspect>20.0/9.0||source_aspect<9.0/20.0;
+    vec2 source=imageLoad(VIEWER_FRAME_SOURCE,ivec2(0)).xy;
+    bool wide=source.x*9.0>source.y*20.0 && fit_limit_x>0.0 && source.x>fit_limit_x;
+    bool tall=source.y*9.0>source.x*20.0 && fit_limit_y>0.0 && source.y>fit_limit_y;
+    bool crop=wide||tall;
     float fit=crop?max(size.y,size.x/source_aspect):min(size.y,size.x/source_aspect);
     float oldFit=crop?max(reference.y,reference.x/source_aspect):min(reference.y,reference.x/source_aspect);
     vec2 span=vec2(span_x,span_y)*reference/size*(fit/oldFit);
     vec2 center=vec2(center_x,center_y);
     if(auto_view>0.5){
-        vec2 source=imageLoad(VIEWER_FRAME_SOURCE,ivec2(0)).xy;
         float aspect=source.x/source.y;
-        bool cropped=aspect>20.0/9.0||aspect<9.0/20.0;
-        float height=cropped?max(size.y,size.x/aspect):min(size.y,size.x/aspect);
+        float height=crop?max(size.y,size.x/aspect):min(size.y,size.x/aspect);
         span=vec2(height*aspect,height)/size;center=vec2(.5);
-        if(aspect>20.0/9.0)center.x=image_rotation>=180.0?1.0-span.x*.5:span.x*.5;
-        if(aspect<9.0/20.0)center.y=(image_rotation==90.0||image_rotation==180.0)?1.0-span.y*.5:span.y*.5;
+        if(wide)center.x=image_rotation>=180.0?1.0-span.x*.5:span.x*.5;
+        if(tall)center.y=(image_rotation==90.0||image_rotation==180.0)?1.0-span.y*.5:span.y*.5;
     }
     vec2 uv=(pos-center)/span+.5;
     // Analytic derivative avoids D3D11's prohibition on derivatives of UAV

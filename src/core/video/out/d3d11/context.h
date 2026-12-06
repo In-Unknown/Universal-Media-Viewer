@@ -4,6 +4,10 @@
 
 #include "video/out/gpu/context.h"
 
+struct MPOpts;
+void ra_d3d11_prepare_startup(struct mpv_global *global, struct MPOpts *opts);
+void ra_d3d11_finish_startup(struct mpv_global *global);
+
 // Get the underlying D3D11 swap chain from an RA context. The returned swap chain is
 // refcounted and must be released by the caller.
 int ra_d3d11_viewer_resize(struct ra_ctx *, int width, int height);

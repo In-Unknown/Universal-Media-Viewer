@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import zipfile
+import release_cleanup
 
 ROOT = Path(__file__).resolve().parents[1]
 APPS = Path('C:/Apps').resolve()
@@ -28,8 +29,9 @@ def command(code):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--version', default='0.3.2')
+    parser.add_argument('--version', default='0.3.3')
     parser.add_argument('--existing-package', action='store_true', help='Deploy an already built, verified package')
+    parser.add_argument('--output', type=Path, default=ROOT / 'release/dist', help='Release package directory')
     args = parser.parse_args()
     import re
     if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?', args.version):
@@ -39,8 +41,8 @@ def main():
         raise ValueError('Deployment target must be a direct, unlinked child of C:/Apps')
     if not args.existing_package:
         subprocess.run([sys.executable, str(ROOT / 'release/build_release.py'),
-                        '--version', args.version, '--force'], check=True, cwd=ROOT)
-    archive = ROOT / 'release/dist' / f'umv-{args.version}-windows-x64-portable.zip'
+                        '--version', args.version, '--output', str(args.output.resolve()), '--force'], check=True, cwd=ROOT)
+    archive = args.output.resolve() / f'umv-{args.version}-windows-x64-portable.zip'
     sums = (archive.parent / 'SHA256SUMS.txt').read_text().splitlines()
     expected = next(line.split()[0] for line in sums if line.split()[-1] == archive.name)
     with archive.open('rb') as source:
@@ -98,12 +100,13 @@ def main():
             powershell(windows / 'install-shell.ps1')
             powershell(windows / 'install-media-source.ps1')
             powershell(windows / 'install-association-guard.ps1')
-            STATE.write_text(json.dumps({'runtime': str(target), 'version': args.version,
-                                         'archive_sha256': expected}, indent=2))
         finally:
             command('Start-Process -FilePath (Join-Path $env:SystemRoot "explorer.exe") -WindowStyle Hidden')
     subprocess.Popen([str(target / 'umv.exe'), '--idle=yes', '--force-window=yes'], cwd=target)
+    STATE.write_text(json.dumps({'runtime': str(target), 'version': args.version,
+                                 'archive_sha256': expected}, indent=2))
     print('Deployed and initialized', target)
+    release_cleanup.cleanup(archive.parent, args.version, STATE)
 
 
 if __name__ == '__main__':

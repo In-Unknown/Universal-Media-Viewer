@@ -38,6 +38,7 @@ public static class ShellRefresh {
 }
 '@
 if($Restore){
+    & (Join-Path $PSScriptRoot 'explorer-alert-policy.ps1') -Mode Release
     foreach($v in $changes){
         $key=if($v.Key.StartsWith('HKLM\')){[Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($v.Key.Substring(5),$true)}else{$cu.OpenSubKey($v.Key,$true)}
         if(!$key){continue}
@@ -148,20 +149,27 @@ Set-Value "Software\Classes\CLSID\$coverClsid" 'DisableProcessIsolation' 1 'DWor
 foreach($exe in @('ffmpeg','ffprobe')){$resolved=Join-Path $PSScriptRoot ('ffmpeg/bin/'+$exe+'.exe');if(Test-Path -LiteralPath $resolved){Set-Value 'Software\mpv-viewer' $exe $resolved}}
 # Keep one stable application identity when the supported-format list changes.
 # Do not rewrite or delete valid Windows UserChoice entries.
-# Do not set a user-wide Explorer notification policy for a media player.
 Set-Value 'Software\Icaros' 'FrameThresh' 8 'DWord'
 Set-Value 'Software\Icaros' 'UseCoverArt' 1 'DWord'
 Set-Value 'Software\Icaros' 'Offset' 25 'DWord'
 Set-Value 'Software\Icaros' 'Cache' 0 'DWord'
 $command='"'+(Join-Path $root 'umv.exe')+'" -- "%1"'
 $capability='Software\mpv-viewer\Capabilities'
-Set-Value 'Software\RegisteredApplications' '通用媒体视听器' $capability
+$appName='通用媒体视听器'
+Set-Value 'Software\RegisteredApplications' $appName $capability
 $registered=$cu.OpenSubKey('Software\RegisteredApplications')
 if($registered){try{$legacy=[string]$registered.GetValue('mpv Viewer')}finally{$registered.Dispose()};if($legacy -eq $capability){Remove-Value 'Software\RegisteredApplications' 'mpv Viewer'}}
-Set-Value $capability 'ApplicationName' '通用媒体视听器'
+Set-Value $capability 'ApplicationName' $appName
 Set-Value $capability 'ApplicationDescription' 'Universal Media Viewer (UMV)'
 Set-Value 'Software\Classes\Applications\umv.exe\shell\open\command' '' $command
-Set-Value 'Software\Classes\io.mpv.file' '' '通用媒体视听器'
+Set-Value 'Software\Classes\io.mpv.file' '' $appName
+# Explorer resolves the friendly application name on the selected ProgID.
+# Old UserChoice entries can still legitimately use any of our category IDs.
+foreach($id in @('io.mpv.file','io.mpv.image','io.mpv.video','io.mpv.audio','umv.exe','Applications\umv.exe')){
+    Set-Value "Software\Classes\$id\Application" 'ApplicationName' $appName
+}
+Set-Value 'Software\Classes\Applications\umv.exe' 'FriendlyAppName' $appName
+Set-Value 'Software\Classes\io.mpv.file' 'FriendlyAppName' $appName
 foreach($kind in @('image','video','audio')){
     $prog="io.mpv.$kind"
     $ico='"'+(Join-Path $root "portable_config/icons/$kind.ico")+'",0'
@@ -219,5 +227,6 @@ if($RepairDefaultsFor.Count){
 if($LASTEXITCODE){throw 'Content cache upgrade failed'}
 & (Join-Path $PSScriptRoot 'cover-worker.exe') --repair-image-icons
 if($LASTEXITCODE){Write-Warning 'Some old cached image icons could not be refreshed; file associations were registered.'}
+& (Join-Path $PSScriptRoot 'explorer-alert-policy.ps1') -Mode Acquire
 [ShellRefresh]::SHChangeNotify(0x08000000,0,[IntPtr]::Zero,[IntPtr]::Zero)
 Write-Output ('Installed category icons and thumbnail providers for '+(@($formats.image).Count+@($formats.video).Count+@($formats.audio).Count)+' extensions. Registry backup: '+$statePath)

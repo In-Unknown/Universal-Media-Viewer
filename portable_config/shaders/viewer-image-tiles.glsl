@@ -10,6 +10,9 @@
 //!PARAM span_y
 //!TYPE DYNAMIC float
 1.0
+//!PARAM crop_view
+//!TYPE DYNAMIC float
+0
 //!PARAM audit_pages
 //!TYPE DYNAMIC float
 0.0
@@ -193,7 +196,7 @@ vec4 hook(){
     vec2 pos=(HOOKED_pos*target_size-vec2(margin_left,margin_top))/size;
     if(any(lessThan(pos,vec2(0)))||any(greaterThan(pos,vec2(1))))return vec4(0);
     vec2 reference=max(vec2(1),vec2(layout_width,layout_height));
-    float aspect=source.x/source.y;bool crop=aspect>20.0/9.0||aspect<9.0/20.0;
+    float aspect=source.x/source.y;bool crop=crop_view>0.5;
     float fit=crop?max(size.y,size.x/aspect):min(size.y,size.x/aspect);
     float oldFit=crop?max(reference.y,reference.x/aspect):min(reference.y,reference.x/aspect);
     // The target framebuffer changes before Lua receives its resize event.

@@ -221,6 +221,7 @@ local function button(a,name,x,y,size,fn,s,chosen)
     else feedback(a,b,false) end
     local c=chosen and RED or v=='pressed' and 'D0D0D0' or v=='hover' and 'FFFFFF' or 'ADADAD'
     icon(a,x,y,size*(v=='pressed' and .92 or 1),name,c)
+    return b
 end
 local function clipped(value,size,width)
     size=style.font(size,layout.s or 1)
@@ -393,12 +394,19 @@ local function wheel(amount)
     else mp.set_property_number('volume',clamp(mp.get_property_number('volume',0)+amount,0,100));volume_until=mp.get_time()+1.6 end
     dirty=true
 end
+local info_button_area=window.left_button_area('console-audio-info',left)
 bind=function()
-    local modal=mp.get_property_native('user-data/viewer/context-menu-open',false) or mp.get_property_native('user-data/mpv/console/open',false)
+    local menu_open=mp.get_property_native('user-data/viewer/context-menu-open',false)
+    local console_open=mp.get_property_native('user-data/mpv/console/open',false)
+    local modal=menu_open or console_open
+    local b=active and console_open and not menu_open and layout.info_button
+    if b and mp.get_property_native('user-data/mpv/console/command-input',false) then
+        info_button_area(b.x,b.y,b.w,b.h)
+    else info_button_area() end
     local function chrome(b)
         return b and (b.name=='close' or b.name=='min' or b.name=='max' or b.name=='restore')
     end
-    local console_chrome=mp.get_property_native('user-data/mpv/console/open',false)
+    local console_chrome=console_open and not menu_open
         and ((mouse.hover and chrome(hit())) or chrome(pressed))
     local enable=active and (not modal and 'full' or console_chrome and 'chrome') or false
     if enable==bound then return end
@@ -609,7 +617,7 @@ local function draw_seek(now)
 end
 local function draw_controls(a,w,h,s,bottom)
     add('title',0,0,w,layout.top)
-    button(a,'info',48*s,38*s,21*s,function() open_drawer('info') end,s,target=='info')
+    layout.info_button=button(a,'info',48*s,38*s,21*s,function() open_drawer('info') end,s,target=='info')
     button(a,'min',w-110*s,38*s,18*s,function() mp.set_property_native('window-minimized',true) end,s)
     button(a,viewprop('window-maximized') and 'restore' or 'max',w-74*s,38*s,18*s,window.toggle_size,s)
     button(a,'close',w-38*s,38*s,18*s,function() mp.commandv('quit') end,s)
@@ -983,7 +991,7 @@ local function sync_clock()
     dynamic_dirty=true
 end
 for _,p in ipairs({'time-pos','pause','speed','play-direction'}) do mp.observe_property(p,'native',sync_clock) end
-for _,p in ipairs({'user-data/viewer/context-menu-open','user-data/mpv/console/open'}) do mp.observe_property(p,'bool',function() bind();dirty=true end) end
+for _,p in ipairs({'user-data/viewer/context-menu-open','user-data/mpv/console/open','user-data/mpv/console/command-input'}) do mp.observe_property(p,'bool',function() bind();dirty=true end) end
 mp.observe_property('window-minimized','bool',function() dirty=true end)
 local queue_timer
 mp.observe_property('playlist','native',function()
