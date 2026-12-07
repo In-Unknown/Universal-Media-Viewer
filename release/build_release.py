@@ -68,6 +68,8 @@ def source_path(path: PurePosixPath) -> bool:
 
 
 def runtime_path(path: PurePosixPath) -> bool:
+    if path == PurePosixPath("LICENSE"):
+        return True
     if readme_screenshot(path):
         return True
     parts = path.parts
@@ -461,6 +463,7 @@ def main() -> None:
     if not args.force and any(path.exists() for path in artifacts):
         parser.error("Output already exists; use --force to replace local artifacts")
     tracked = tracked_paths()
+    tracked.add(PurePosixPath("LICENSE"))
     tracked.update((POPUP.with_suffix(".c"), POPUP.with_name("viewer-menu-drawing.lua")))
     runtime = {path for path in tracked if runtime_path(path)}
     runtime.update(PurePosixPath(file.name) for file in RUNTIME.glob("*.dll") if file.is_file())
