@@ -16,7 +16,7 @@ AppId={{54E48A37-9130-4F7B-9471-6541A2B793E8}
 AppName=通用媒体视听器
 AppVersion={#Version}
 AppPublisher=UMV
-AppPublisherURL=https://github.com/In-Unknown/mpv-viewer
+AppPublisherURL=https://github.com/In-Unknown/Universal-Media-Viewer
 DefaultDirName={localappdata}\Programs\UMV
 DefaultGroupName=通用媒体视听器
 DisableDirPage=no
@@ -48,13 +48,6 @@ Name: "{autoprograms}\通用媒体视听器"; Filename: "{app}\umv.exe"; IconFil
 
 [Tasks]
 Name: "maintainassociations"; Description: "持续维护 UMV 支持的媒体格式的默认打开方式"; GroupDescription: "安装期间将对本机所有用户关闭新增打开方式提醒。卸载最后一份 UMV 时还原。"
-
-[UninstallDelete]
-Type: filesandordirs; Name: "{app}\portable_config\cache"
-Type: filesandordirs; Name: "{app}\portable_config\watch_later"
-Type: files; Name: "{app}\portable_config\windows\shell-state.json"
-Type: files; Name: "{app}\portable_config\windows\media-source-shell-state.json"
-Type: files; Name: "{app}\portable_config\windows\installation-mode.flag"
 
 #include "installer-media.iss"
 #include "installer-uninstall.iss"

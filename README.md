@@ -2,7 +2,7 @@
 
 在资源管理器里双击一份 Photoshop 合成稿、一张 EXR 渲染图、一段录屏或一首歌，都可以用 UMV 打开。它是一款免费开源、无广告的 Windows 媒体查看器，文件关联覆盖 **192 个扩展名**。
 
-**Windows x64 · v0.3.3**　[更新说明][release] · [SHA-256 校验][sums] · [反馈问题](https://github.com/In-Unknown/mpv-viewer/issues/new/choose) · [GPL-2.0-or-later](LICENSE)
+**Windows x64 · v0.3.4**　[更新说明][release] · [SHA-256 校验][sums] · [反馈问题](https://github.com/In-Unknown/Universal-Media-Viewer/issues/new/choose) · [GPL-2.0-or-later](LICENSE)
 
 | **[下载安装版 · EXE][setup]** | **[下载便携版 · ZIP][portable]** |
 | --- | --- |
@@ -103,7 +103,7 @@ AAC、AC3、AIF、AIFC、AIFF、ALAC、AMR、APE、AU、DFF、DSF、DTS、EAC3�
 
 按空格暂停，双击画面切换全屏。鼠标移到底部就能拖动时间轴。想检查某一帧的纹理或小字，可在右键菜单中逐帧前进、后退。按住 `Alt` 再按 `+` 或 `−` 缩放，主键区和小键盘都可用。美式布局的主键区用 `Shift + =` 输入 `+`。按 `Alt + Backspace` 恢复默认视图。
 
-> **鼠标手势开发进展**　项目作者已在本地开发版验证 `Alt` 加滚轮围绕指针缩放、中键拖动画面。使用 v0.3.3 时，请用上面的键盘快捷键缩放，普通滚轮调节音量。
+按住 `Alt` 滚动滚轮，可以围绕鼠标指针缩放视频。按住鼠标中键拖动可平移画面，松手即停。单独滚动滚轮可调节音量。
 
 ![UMV 的行星演示视频，底部可直接操作进度条、播放按钮和倍率控件](.docs/screenshots/video-playback.webp)
 
@@ -151,10 +151,10 @@ UMV 基于 mpv。播放器核心和 UMV 对核心的修改都在仓库中，窗�
 | [`native/mpv/`](native/mpv/BUILD.md) | 核心构建环境、依赖版本和运行时验证流程。 |
 | [`release/`](release/README.md) | 打包脚本、安装向导、程序图标和发布流程。 |
 
-可以克隆仓库，或下载 [v0.3.3 源码包][source]。在 Windows 构建机上按[核心构建指南](native/mpv/BUILD.md)和[发布指南](release/README.md)准备依赖后，从仓库根目录运行：
+可以克隆仓库，或下载 [v0.3.4 源码包][source]。在 Windows 构建机上按[核心构建指南](native/mpv/BUILD.md)和[发布指南](release/README.md)准备依赖后，从仓库根目录运行：
 
 ```powershell
-python release/build_release.py --version 0.3.3
+python release/build_release.py --version 0.3.4
 ```
 
 构建中间产物在 `build/`。最终的便携 ZIP、安装 EXE、源码 ZIP 和 `SHA256SUMS.txt` 在 `release/dist/`。发布脚本支持将已验证的产物上传到 GitHub Releases。程序图标的 SVG 源文件及版本轮换规则见[发布指南](release/README.md)。
@@ -163,9 +163,9 @@ UMV 自有的独立代码采用 **GNU 通用公共许可证第 2 版或任一更
 
 mpv 核心、基于第三方代码的修改和单独标注许可的文件适用各自的版权与许可声明。随附组件的许可证保存在对应源码或运行包内。[mpv 核心版权说明](src/core/Copyright)
 
-[setup]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.3/umv-0.3.3-windows-x64-setup.exe
-[portable]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.3/umv-0.3.3-windows-x64-portable.zip
-[latest]: https://github.com/In-Unknown/mpv-viewer/releases/latest
-[release]: https://github.com/In-Unknown/mpv-viewer/releases/tag/v0.3.3
-[sums]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.3/SHA256SUMS.txt
-[source]: https://github.com/In-Unknown/mpv-viewer/releases/download/v0.3.3/umv-0.3.3-source.zip
+[setup]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.4/umv-0.3.4-windows-x64-setup.exe
+[portable]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.4/umv-0.3.4-windows-x64-portable.zip
+[latest]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/latest
+[release]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/tag/v0.3.4
+[sums]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.4/SHA256SUMS.txt
+[source]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.4/umv-0.3.4-source.zip

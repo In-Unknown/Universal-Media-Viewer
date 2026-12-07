@@ -85,7 +85,9 @@ local function on_volume_icon()
         and a.x1 and mouse.hover and mouse.x>=a.x1-8 and mouse.x<=a.x2+8
         and mouse.y>=a.y1-8 and mouse.y<=a.y2+8
 end
+local video_pan
 local function reset_view()
+    video_pan=nil
     if image_zoom.reset() then return end
     mp.command(string.format('no-osd set video-zoom 0; no-osd set video-pan-x 0; no-osd set video-pan-y 0; no-osd set video-align-x %g; no-osd set video-align-y %g',
         tonumber(original['video-align-x']) or 0,tonumber(original['video-align-y']) or 0))
@@ -706,7 +708,49 @@ mp.register_script_message('escape',function()
 end)
 mp.register_script_message('toggle-info',toggle_info)
 mp.register_script_message('toggle-window-size',toggle_window_size)
+local function video_canvas_pointer()
+    local p=mp.get_property_native('mouse-pos')
+    if not p or not p.hover or image_mode or audio_mode
+        or mp.get_property_native('user-data/mpv/console/open',false)
+        or mp.get_property_native('user-data/viewer/context-menu-open',false) then return end
+    local d,_,top=geometry()
+    if not viewport.valid(d) or p.y<top or in_drawer(p.x,p.y) or in_box(p.x,p.y,volume_box()) then return end
+    if mp.get_property_native('user-data/viewer/osc-visible',false) then
+        local controls=mp.get_property_native('user-data/viewer/control-bounds') or {}
+        for _,b in pairs(controls) do
+            if p.x>=b.x1 and p.x<=b.x2 and p.y>=b.y1 and p.y<=b.y2 then return end
+        end
+    end
+    return p,d
+end
+
+local function video_wheel(e)
+    local step=tonumber(e.arg)
+    if not step or e.event=='up' or video_pan then return end
+    local p,d=video_canvas_pointer()
+    if p then image_zoom.by(step*(e.scale or 1),d,p) end
+end
+local function move_video_pan(p)
+    if video_pan and p and p.hover then
+        image_zoom.drag_to(video_pan.pose,p.x-video_pan.x,p.y-video_pan.y)
+    else
+        video_pan=nil
+    end
+end
+local function video_middle(e)
+    if e.event=='up' then
+        if not e.canceled then move_video_pan(mp.get_property_native('mouse-pos')) end
+        video_pan=nil
+    elseif e.event=='down' then
+        local p,d=video_canvas_pointer()
+        if p then video_pan={x=p.x,y=p.y,pose=image_zoom.drag_begin(d)} end
+    end
+end
+mp.add_key_binding(nil,'video-wheel-zoom',video_wheel,{complex=true,scalable=true})
+mp.add_key_binding(nil,'video-middle-pan',video_middle,{complex=true})
+
 mp.register_script_message('file-mode',function(mode)
+    video_pan=nil
     local keep_info=info and image_mode and mode=='image'
     audio_mode=mode=='audio'
     scrolling:reset(0);scrolling.loop.stop()
@@ -757,6 +801,7 @@ mp.observe_property('mouse-pos','native',function(_,p)
     if not p then return end
     if p.x~=mouse.x or p.y~=mouse.y then chrome_until=mp.get_time()+2 end
     mouse=p
+    if video_pan then move_video_pan(p) end
     if dragging and dragging.selection then
         local s=select(2,geometry())
         if math.abs(p.x-dragging.startx)>4*s or math.abs(p.y-dragging.starty)>4*s then dragging.moved=true end
@@ -806,13 +851,13 @@ mp.observe_property('playlist','native',update_position)
 mp.observe_property('user-data/viewer/playlist-rebuilding','bool',function(_,v) if not v then update_position() end end)
 mp.observe_property('filename','native',render)
 mp.observe_property('user-data/mpv/console/open','native',function(_,visible)
-    if visible then volume_until=0;dragging=nil end
+    if visible then volume_until=0;dragging=nil;video_pan=nil end
     sync_info_keys()
     update_input();render()
 end)
 mp.observe_property('user-data/mpv/console/command-input','bool',update_input)
 mp.observe_property('user-data/viewer/context-menu-open','bool',function(_,visible)
-    if visible then volume_until=0;dragging=nil;image_zoom.cancel() end
+    if visible then volume_until=0;dragging=nil;video_pan=nil;image_zoom.cancel() end
     update_input();render()
 end)
 mp.add_periodic_timer(1/30,function() if info and not image_mode and not audio_mode and contrast.moving() then render() end end)
@@ -835,7 +880,7 @@ mp.add_key_binding(nil,'reset-image',reset_view)
 -- own regions. Pause is deferred to distinguish a single from a double click.
 local press_position
 local function cancel_pause()
-    press_position=nil;cancel_pause_click()
+    press_position=nil;video_pan=nil;cancel_pause_click()
 end
 mp.add_key_binding('MBTN_LEFT','video-canvas-click',function(e)
     if image_mode or audio_mode or mp.get_property_native('user-data/mpv/console/open',false) or mp.get_property_native('user-data/viewer/context-menu-open',false) then return end

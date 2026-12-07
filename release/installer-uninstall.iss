@@ -1,4 +1,27 @@
 ﻿[Code]
+var
+  RestoreDesktopAfterUninstall: Boolean;
+
+function UmvDesktopWindow: HWND;
+  external 'GetShellWindow@user32.dll stdcall';
+
+procedure RestoreUninstallDesktop;
+var
+  Code, I: Integer;
+begin
+  if not RestoreDesktopAfterUninstall then Exit;
+  if UmvDesktopWindow = 0 then begin
+    if not Exec(ExpandConstant('{win}\explorer.exe'), '', ExpandConstant('{win}'),
+      SW_SHOWNORMAL, ewNoWait, Code) then
+      Log('Explorer: ' + SysErrorMessage(Code));
+    for I := 1 to 100 do begin
+      if UmvDesktopWindow <> 0 then Break;
+      Sleep(100);
+    end;
+  end;
+  RestoreDesktopAfterUninstall := UmvDesktopWindow = 0;
+end;
+
 procedure UninstallStepScript(const Script, Args: String);
 var
   Command, Params, Details: String;
@@ -12,7 +35,10 @@ begin
     if not ExecAndCaptureOutput(Command, Params, ExpandConstant('{tmp}'), SW_HIDE,
       ewWaitUntilTerminated, Code, Lines) then
       Details := SysErrorMessage(Code)
-    else if Code = 0 then
+    else if (Script = 'uninstall-explorer.ps1') and (Code = 10) then begin
+      RestoreDesktopAfterUninstall := True;
+      Exit;
+    end else if Code = 0 then
       Exit
     else if GetArrayLength(Lines.StdErr) > 0 then
       Details := Lines.StdErr[0]
@@ -27,11 +53,17 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
+  if CurUninstallStep = usPostUninstall then RestoreUninstallDesktop;
   if CurUninstallStep <> usUninstall then Exit;
   UninstallStepScript('install-association-guard.ps1', '-DisableAllUsers');
   UninstallStepScript('uninstall-runtime.ps1', '');
   UninstallStepScript('install-media-source.ps1', '-Restore');
   UninstallStepScript('install-shell.ps1', '-Restore');
   UninstallProgressForm.StatusLabel.Caption := '正在释放资源管理器占用的文件…';
-  UninstallStepScript('uninstall-explorer.ps1', '-ManifestHash {#GetSHA256OfFile(Stage + "\RELEASE-MANIFEST.json")}');
+  UninstallStepScript('uninstall-explorer.ps1', '-DeferDesktopRestart -ManifestHash {#GetSHA256OfFile(Stage + "\RELEASE-MANIFEST.json")}');
+end;
+
+procedure DeinitializeUninstall;
+begin
+  RestoreUninstallDesktop;
 end;

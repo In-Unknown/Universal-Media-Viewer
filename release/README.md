@@ -1,7 +1,7 @@
 # Windows 发布包
 
-本机源码、Git 和构建输出统一位于 `C:\D\01-Projects\02-PersonalDev\UMV`，实际运行目录为 `C:\Apps\umv-0.3.3`。
-每次修改从源码目录执行 `python release/deploy_local.py --version 0.3.3`。脚本构建便携包并验证 SHA-256，停止旧运行进程、恢复旧关联、清空运行目录，从新 ZIP 解压后重新注册并执行首次启动。按用户要求清空用户设置、播放记录和缓存。版本升级时更换版本参数，脚本从 `release/local-deployment.json` 读取旧运行目录。
+本机源码、Git 和构建输出统一位于 `C:\D\01-Projects\02-PersonalDev\UMV`，实际运行目录为 `C:\Apps\umv-0.3.4`。
+每次修改从源码目录执行 `python release/deploy_local.py --version 0.3.4`。脚本构建便携包并验证 SHA-256，停止旧运行进程、恢复旧关联、清空运行目录，从新 ZIP 解压后重新注册并执行首次启动。按用户要求清空用户设置、播放记录和缓存。版本升级时更换版本参数，脚本从 `release/local-deployment.json` 读取旧运行目录。
 发布入口先从 `src/core/` 增量编译核心，源码或产物改变时重新验证，再从 `build/runtime/` 打包。其他原生辅助组件的改动仍需运行各自构建脚本。`--existing-package` 只用于部署已构建且校验通过的包。
 
 程序图标按 `release/assets/app-icons/` 的编号 SVG 轮换：当前功能版本使用 `01.svg`，维修版本沿用。`build_app_icon.py` 生成多尺寸 ICO 并更新 `umv.exe` 图标资源；安装向导和开始菜单快捷方式使用同一 ICO。发布前会核对这三者与选中 SVG 的一致性。
@@ -13,7 +13,7 @@
 - 安装和卸载向导固定使用简体中文。语言文件来自 Inno Setup 官方 `jrsoftware/issrc` 仓库的 `Files/Languages/ChineseSimplified.isl`（提交 `120f38ddd480`，SHA-256 `e0b0b350e2245f3c5e65586dfe43d574f6e7f06f2261149aba284954b3fc9a8d`），随发布源码保存，不依赖构建机另外安装语言包。
 - `*-source.zip`：源码、构建脚本、配置、测试与源素材，不含 EXE、DLL、对象文件或本地测试记录。它是发布页应标注为“源码”的文件，不能把便携包误称为源码。
 
-卸载器先停止本安装的播放器和关联守护，恢复 Shell 注册，再按编译时锁定的安装清单处理被占用的文件。遇到文件锁时，它会暂时关闭当前会话的资源管理器，释放持有相关模块的缩略图宿主，重试并确认文件已删除后恢复桌面。其他程序仍持锁或权限不足时，交互卸载会显示具体失败步骤并允许重试。
+卸载器先停止本安装的播放器和关联守护，恢复 Shell 注册，再处理安装清单中的占用文件，以及运行期间生成的缓存、播放记录和状态文件。遇到文件锁时，它会暂时关闭当前会话的资源管理器，释放持有相关模块的缩略图宿主，重试并确认文件已删除后恢复桌面。其他程序仍持锁或权限不足时，交互卸载会显示具体失败步骤并允许重试。
 
 安装和修复会将 `media-formats.json` 中的图片、视频和音频扩展名合并到当前用户附件管理器的 `LowRiskFileTypes`，解决 Internet 来源媒体双击时的安全警告。该 Windows 规则按扩展名生效，也影响当前用户用其他应用打开同扩展名文件，包括 `.ts`、`.img` 等有其他用途的后缀。原有列表及安装值记录在 `shell-state.json`，卸载按原值恢复。现有 Windows `UserChoice` 不为此迁移。当前电脑的合成 JPG、MP4、WAV、MPEG-TS Shell 打开测试通过，附件管理器 API 对 192 个受管格式全部返回允许，对 EXE、PS1、CMD 对照仍返回需要提示。`FTA_OpenIsSafe` 曾实测不能消除这个弹窗，相关试验设置已撤销。
 

@@ -1,6 +1,6 @@
 # 参与 UMV 开发
 
-如果遇到播放异常，可以在 Issues 写下 UMV 版本、Windows 版本、触发步骤，以及预期和实际结果。反馈格式兼容问题时，文件扩展名、图像尺寸或音视频编码能帮助定位。也欢迎描述你希望改进的使用场景。[报告问题或提出建议](https://github.com/In-Unknown/mpv-viewer/issues/new/choose)
+如果遇到播放异常，可以在 Issues 写下 UMV 版本、Windows 版本、触发步骤，以及预期和实际结果。反馈格式兼容问题时，文件扩展名、图像尺寸或音视频编码能帮助定位。也欢迎描述你希望改进的使用场景。[报告问题或提出建议](https://github.com/In-Unknown/Universal-Media-Viewer/issues/new/choose)
 
 ## 修改代码
 

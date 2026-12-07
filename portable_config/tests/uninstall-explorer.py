@@ -76,28 +76,35 @@ def test(work):
                    f'#include "{ROOT / "release/installer-uninstall.iss"}"\n', encoding='utf-8-sig')
     compile_result = subprocess.run([find_iscc(),iss],capture_output=True)
     assert compile_result.returncode == 0, compile_result.stdout.decode(errors='replace')[-1900:]+compile_result.stderr.decode(errors='replace')[-900:]
-    for locked in (False, True):
-        app = work / ('occupied' if locked else 'free')
+    for case in ('free', 'generated', 'occupied'):
+        app = work / case
         flags = ['/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART']
         subprocess.run([work/'setup.exe', *flags, '/DIR='+str(app)],check=True,timeout=40)
+        cache = app / 'portable_config/cache/preview/item.bin'
+        cache.parent.mkdir(parents=True)
+        cache.write_bytes(b'runtime data')
+        history = app / 'portable_config/watch_later/record'
+        history.parent.mkdir()
+        history.write_bytes(b'position')
+        history.chmod(0o444)
         initial = desktop_pid()
         assert initial
         process = kernel.OpenProcess(0x0040,False,initial)
         assert process
         remote = []
         try:
-            if locked:
-                for path in [*(app/rel for rel in rels),app]:
-                    remote.append(give_read_handle_to_shell(process,path))
-            log = work / ('locked.log' if locked else 'free.log')
+            locks = {'free': [], 'generated': [cache], 'occupied': [*(app/rel for rel in rels),app]}
+            for path in locks[case]:
+                remote.append(give_read_handle_to_shell(process,path))
+            log = work / (case+'.log')
             sub = subprocess.run([next(app.glob('unins*.exe')),*flags,'/LOG='+str(log)],timeout=90)
             lines = log.read_text('utf-8-sig',errors='replace')
             for _ in range(50):
                 if not app.exists() and desktop_pid():break
                 time.sleep(.1)
             assert sub.returncode==0 and not app.exists(), (sub.returncode,lines[-2200:])
-            assert desktop_pid() and (desktop_pid()!=initial)==locked, ('desktop PID mismatch',locked,initial,desktop_pid())
-            print('PASS', 'two Explorer file locks and an open directory released, new desktop ready' if locked else 'unlocked removal preserved desktop PID',flush=True)
+            assert desktop_pid() and (desktop_pid()!=initial)==bool(locks[case]), ('desktop PID mismatch',case,initial,desktop_pid())
+            print('PASS',case,'installation directory removed, desktop ready',flush=True)
         finally:
             # On a failed test, release only the synthetic handles we supplied.
             if desktop_pid()==initial:

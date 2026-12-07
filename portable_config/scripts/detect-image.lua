@@ -10,6 +10,7 @@ local function apply(force)
     local mode=media.mode(tracks)
     if not force and mode==current_mode then return end
     current_mode=mode
+    mp.commandv(mode=='video' and 'enable-section' or 'disable-section','video-viewer')
     local image = mode=='image'
     if image then
         if saved_loop == nil then saved_loop = mp.get_property("loop-file", "no") end

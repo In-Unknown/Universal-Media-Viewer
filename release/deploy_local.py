@@ -29,7 +29,7 @@ def command(code):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--version', default='0.3.3')
+    parser.add_argument('--version', default='0.3.4')
     parser.add_argument('--existing-package', action='store_true', help='Deploy an already built, verified package')
     parser.add_argument('--output', type=Path, default=ROOT / 'release/dist', help='Release package directory')
     args = parser.parse_args()

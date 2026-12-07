@@ -297,7 +297,7 @@ def installer(stage: Path, output: Path, version: str, base: str) -> Path:
 
 def api(method: str, url: str, token: str, data: bytes | None = None, content_type: str = "application/json") -> dict:
     headers = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
-               "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "mpv-viewer-release/1"}
+               "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "umv-release/1"}
     if data is not None:
         headers["Content-Type"] = content_type
     request = urllib.request.Request(url, data=data, method=method, headers=headers)
@@ -329,7 +329,7 @@ def upload_asset(url: str, token: str, path: Path) -> None:
                     "X-GitHub-Api-Version": "2022-11-28",
                     "Content-Type": "application/octet-stream",
                     "Content-Length": str(path.stat().st_size),
-                    "User-Agent": "mpv-viewer-release/1",
+                    "User-Agent": "umv-release/1",
                 })
                 with urllib.request.urlopen(request, timeout=240) as response:
                     response.read()
