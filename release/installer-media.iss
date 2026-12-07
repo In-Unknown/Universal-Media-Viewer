@@ -1,6 +1,7 @@
 ﻿[Files]
 ; Setup owns the two external binaries, including rollback and uninstall.
 Source: "{#Stage}\portable_config\windows\ensure-media-tools.ps1"; Flags: dontcopy
+Source: "{#Stage}\portable_config\windows\media-download.ps1"; Flags: dontcopy
 Source: "{#Stage}\portable_config\windows\media-tools.json"; Flags: dontcopy
 Source: "{tmp}\verified-media\bin\ffmpeg.exe"; DestDir: "{app}\portable_config\windows\ffmpeg\bin"; ExternalSize: {#FFmpegSize}; Flags: external ignoreversion
 Source: "{tmp}\verified-media\bin\ffprobe.exe"; DestDir: "{app}\portable_config\windows\ffmpeg\bin"; ExternalSize: {#FFprobeSize}; Flags: external ignoreversion
@@ -98,6 +99,7 @@ begin
     try
       ExtractTemporaryFile('ensure-media-tools.ps1');
       ExtractTemporaryFile('media-tools.json');
+      ExtractTemporaryFile('media-download.ps1');
       Args := '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
         TempDir + '\ensure-media-tools.ps1" -SetupOutput -InstallDirectory "' + TempDir +
         '\verified-media" -ReuseDirectory "' + ExpandConstant('{app}\portable_config\windows\ffmpeg') +

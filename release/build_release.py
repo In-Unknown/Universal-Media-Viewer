@@ -180,6 +180,7 @@ def validate_runtime(paths: set[PurePosixPath]) -> None:
         PurePosixPath("portable_config/scripts/viewer-dependencies.lua"),
         PurePosixPath("portable_config/scripts/viewer-association-maintenance.lua"),
         PurePosixPath("portable_config/windows/ensure-media-tools.ps1"),
+        PurePosixPath("portable_config/windows/media-download.ps1"),
         PurePosixPath("portable_config/windows/install-shell.ps1"),
         PurePosixPath("portable_config/windows/explorer-alert-policy.ps1"),
         PurePosixPath("portable_config/windows/portable-cleanup.ps1"),
@@ -444,6 +445,8 @@ def main() -> None:
         parser.error("Version contains unsupported characters")
     if args.upload and git("status", "--porcelain"):
         parser.error("Commit all source changes before uploading a release")
+    # Full-config core checks load the popup DLL from build/runtime.
+    build_popup()
     prepare_native_runtime()
     print("Native provenance:", validate_native_build())
     validate_powershell_scripts()
@@ -457,7 +460,6 @@ def main() -> None:
     artifacts = [portable, setup, source_zip, sums]
     if not args.force and any(path.exists() for path in artifacts):
         parser.error("Output already exists; use --force to replace local artifacts")
-    build_popup()
     tracked = tracked_paths()
     tracked.update((POPUP.with_suffix(".c"), POPUP.with_name("viewer-menu-drawing.lua")))
     runtime = {path for path in tracked if runtime_path(path)}

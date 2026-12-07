@@ -181,7 +181,7 @@ with Player(out/'covers',geometry='1100x800+20+20',isolate_input=True,
     else: report['capture_limit']+=' Intermediate presented positions were observed.'
     no_errors(out/'covers')
 
-result=subprocess.run([str(ROOT/'build/runtime/mpv.exe'),'--config-dir='+str(ROOT/'portable_config'),'--load-scripts=no',
+result=subprocess.run([str(Player.default_executable),'--config-dir='+str(ROOT/'portable_config'),'--load-scripts=no',
     '--idle=yes','--vo=null','--ao=null','--script='+str(Path(__file__).with_name('ui-motion.lua'))],
     capture_output=True,text=True,encoding='utf-8',errors='replace',timeout=10)
 assert result.returncode==0,result.stdout+result.stderr

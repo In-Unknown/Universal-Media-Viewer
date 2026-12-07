@@ -2,6 +2,18 @@
   "version": "8.1.2-full_build-www.gyan.dev",
   "url": "https://github.com/GyanD/codexffmpeg/releases/download/8.1.2/ffmpeg-8.1.2-full_build.zip",
   "apiAssetUrl": "https://api.github.com/repos/GyanD/codexffmpeg/releases/assets/459510670",
+  "githubProxies": [
+    "https://gh-proxy.org/",
+    "https://cdn.gh-proxy.org/",
+    "https://gh-proxy.com/",
+    "https://ghfast.top/",
+    "https://ghproxy.net/",
+    "https://hk.gh-proxy.org/",
+    "https://gh.llkk.cc/",
+    "https://ghproxy.cn/",
+    "https://ghproxy.homeboyc.cn/",
+    "https://github.akams.cn/"
+  ],
   "archiveBytes": 266085149,
   "archiveSha256": "b8cdefab5f50590a076c27c2b56b0294a0e6154faded28ba1ba05ebc4f801f57",
   "archiveRoot": "ffmpeg-8.1.2-full_build",

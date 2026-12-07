@@ -6,6 +6,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class Player:
+    default_executable = ROOT / 'build/runtime/umv.exe'
+
     def __init__(self, out, geometry='1100x800+6000+0', extra_args=None, isolate_input=False, executable=None):
         self.out = Path(out)
         self.out.mkdir(parents=True, exist_ok=True)
@@ -16,7 +18,7 @@ class Player:
         self.startup.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         self.startup.wShowWindow = 0
         self.proc = subprocess.Popen([
-            str(executable or ROOT / 'build/runtime/umv.exe'), '--config-dir=' + str(ROOT / 'portable_config'),
+            str(executable or self.default_executable), '--config-dir=' + str(ROOT / 'portable_config'),
             '--idle=yes', '--pause=yes', '--autocreate-playlist=no', '--focus-on=never',
             '--geometry=' + geometry, '--script-opts=viewer_lifecycle-allow_idle=yes',
             '--input-ipc-server=' + self.pipe, '--log-file=' + str(self.out / 'player.log'),

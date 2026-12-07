@@ -47,48 +47,6 @@ function Verify-Archive($path) {
     if($digest -ne $manifest.archiveSha256){throw "压缩包 SHA-256 不符：实际 $digest，预期 $($manifest.archiveSha256)"}
     Setup-Line "I|压缩包 SHA-256 校验通过：$digest"
 }
-function Response-Info($response) {
-    # Signed redirect query strings are temporary credentials; log only the path.
-    Setup-Line ("I|HTTP/{0} {1} {2}  ·  Content-Length: {3}" -f $response.ProtocolVersion,[int]$response.StatusCode,$response.StatusDescription,$response.ContentLength)
-    Setup-Line ('I|响应地址：'+$response.ResponseUri.GetLeftPart([UriPartial]::Path))
-}
-function Receive-Package($source,$path,[bool]$hasAlternate) {
-    $request=[Net.HttpWebRequest]::Create($source)
-    $request.Timeout=15000;$request.ReadWriteTimeout=20000
-    $request.UserAgent='UMV-Setup';$request.Accept='application/octet-stream'
-    Setup-Line ('I|GET '+$request.RequestUri.GetLeftPart([UriPartial]::Path))
-    try {$response=$request.GetResponse()}
-    catch [Net.WebException] {
-        if($_.Exception.Response){try{Response-Info $_.Exception.Response}finally{$_.Exception.Response.Close()}}
-        throw
-    }
-    try {
-        Response-Info $response
-        if($response.ContentLength -ge 0 -and $response.ContentLength -ne $manifest.archiveBytes){
-            throw "HTTP 响应大小不符：$($response.ContentLength) 字节，预期 $($manifest.archiveBytes) 字节"
-        }
-        $stream=$response.GetResponseStream()
-        try {
-            $output=[IO.File]::Create($path)
-            try {
-                $buffer=New-Object byte[] 262144
-                $clock=[Diagnostics.Stopwatch]::StartNew();$last=-500;$count=0L
-                while(($n=$stream.Read($buffer,0,$buffer.Length)) -gt 0){
-                    Check-Cancel
-                    $count+=$n;if($count -gt $manifest.archiveBytes){throw '响应超出锁定的压缩包大小'}
-                    $output.Write($buffer,0,$n)
-                    if($clock.ElapsedMilliseconds-$last -ge 350 -or $count -eq $manifest.archiveBytes){
-                        $last=$clock.ElapsedMilliseconds;$rate=$count/[Math]::Max(.001,$clock.Elapsed.TotalSeconds)
-                        $fraction=$count/[double]$manifest.archiveBytes
-                        Setup-Line ('P|{0}|{1:P1}    {2:N1} / {3:N1} MiB    {4:N2} MiB/s' -f [int](1000*$fraction),$fraction,($count/1MB),($manifest.archiveBytes/1MB),($rate/1MB))
-                        Publish 'downloading' $count
-                        if($hasAlternate -and $last -ge 20000 -and $rate -lt 262144){throw '下载持续缓慢，正在尝试备用源'}
-                    }
-                }
-            } finally {$output.Dispose()}
-        } finally {$stream.Dispose()}
-    } finally {$response.Dispose()}
-}
 function Ready {
     foreach($entry in $manifest.files){
         $path=Join-Path $destination ('bin/'+$entry.name)
@@ -157,25 +115,9 @@ try {
         [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12
         $sources=@($manifest.url)
         if($manifest.apiAssetUrl){$sources+=($manifest.apiAssetUrl+'?download=1&t='+[DateTime]::UtcNow.Ticks)}
-        $errors=@()
-        for($i=0;$i -lt $sources.Count;$i++){
-            Check-Cancel
-            Setup-Line ("S|正在请求下载源 {0} / {1}" -f ($i+1),$sources.Count)
-            Setup-Line 'P|0|正在建立连接…'
-            Publish 'downloading'
-            try {
-                Receive-Package $sources[$i] $zip ($i+1 -lt $sources.Count)
-                Check-Cancel
-                Verify-Archive $zip
-                break
-            }catch [OperationCanceledException]{throw}
-            catch {
-                $ex=$_.Exception.GetBaseException()
-                $detail="源 $($i+1) ($(([Uri]$sources[$i]).Host))：$($ex.Message)"
-                $errors+=$detail;Setup-Line ("I|"+$detail)
-                if($i+1 -eq $sources.Count){throw ($errors -join ' / ')}
-            }
-        }
+        foreach ($prefix in $manifest.githubProxies) { $sources += $prefix + $manifest.url }
+        . (Join-Path $PSScriptRoot 'media-download.ps1')
+        Receive-MediaPackage $sources $zip
     }
     Check-Cancel
     Setup-Line 'S|正在解压并逐个校验 ffmpeg 和 ffprobe'
@@ -186,7 +128,7 @@ try {
     foreach($name in @('bin/ffmpeg.exe','bin/ffprobe.exe','LICENSE','README.txt')){
         $entry=$archive.GetEntry($manifest.archiveRoot+'/'+$name)
         if(!$entry){throw "Missing package member: $name"}
-        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,(Join-Path $stage $name),$false)
+        [IO.Compression.ZipFileExtensions]::ExtractToFile($entry,(Join-Path $stage $name),$true)
     }
     $archive.Dispose();$archive=$null
     foreach($entry in $manifest.files){
