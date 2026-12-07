@@ -1,0 +1,26 @@
+name: 报告问题
+description: 反馈打开文件、播放、安装或 Windows 集成中的异常
+labels: ["bug"]
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: 版本与环境
+      placeholder: 例如 UMV v0.3.3 便携版，Windows 10 22H2 x64
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 怎样触发问题？
+      description: 从实际入口开始写。如果只在某类媒体上出现，请附上扩展名、尺寸或编码等已知信息。
+      placeholder: 例如从资源管理器双击一张 PSB，切到下一张，再切回来。
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: 预期和实际结果
+      description: 写明看到或听到的现象，以及是否每次都能复现。如有错误提示，可附原文。
+    validations:
+      required: true

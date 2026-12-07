@@ -1,0 +1,17 @@
+name: 提出功能建议
+description: 描述你在查看图片、视频或音频时想完成的事情
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: use-case
+    attributes:
+      label: 你在什么场景下需要这个功能？
+      placeholder: 例如对照同一批渲染图时，需要反复切换查看同一处细节。
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 你希望怎样操作，看到什么结果？
+    validations:
+      required: true

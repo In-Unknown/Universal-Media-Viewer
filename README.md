@@ -2,7 +2,7 @@
 
 在资源管理器里双击一份 Photoshop 合成稿、一张 EXR 渲染图、一段录屏或一首歌，都可以用 UMV 打开。它是一款免费开源、无广告的 Windows 媒体查看器，文件关联覆盖 **192 个扩展名**。
 
-**Windows x64 · v0.3.3**　[更新说明][release] · [SHA-256 校验][sums] · [GPL-2.0-or-later](LICENSE)
+**Windows x64 · v0.3.3**　[更新说明][release] · [SHA-256 校验][sums] · [反馈问题](https://github.com/In-Unknown/mpv-viewer/issues/new/choose) · [GPL-2.0-or-later](LICENSE)
 
 | **[下载安装版 · EXE][setup]** | **[下载便携版 · ZIP][portable]** |
 | --- | --- |
@@ -139,7 +139,7 @@ AAC、AC3、AIF、AIFC、AIFF、ALAC、AMR、APE、AU、DFF、DSF、DTS、EAC3�
 
 ## 源码结构与构建
 
-开发与回归测试请参阅[正常功能与回归检查表](.docs/functional-baseline.md)，其中列出了各入口的操作、通过条件和最近一次验证记录。
+准备提交改动时，可以从[贡献指南](CONTRIBUTING.md)开始。各入口的操作、通过条件和最近一次验证记录见[正常功能与回归检查表](.docs/functional-baseline.md)。
 
 UMV 基于 mpv。播放器核心和 UMV 对核心的修改都在仓库中，窗口集成、界面脚本与发布工具分别维护。
 
