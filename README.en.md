@@ -25,3 +25,7 @@ UMV integrates with File Explorer. Association maintenance can restore UMV as th
 | Music and recorded sound | Play FLAC, WAV, MP3 and other audio files. To check a quiet passage in a video, press `I` and watch the audio spectrum while it plays. |
 
 The [full format list](README.md#支持的格式) covers 192 file extensions. UMV also checks file contents when opening media. Playback depends on the codecs inside each container.
+
+## Contributors
+
+OpenAI GPT-6.2, OpenAI GPT-6 and Anthropic Claude contributed to UMV as AI assistants.

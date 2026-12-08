@@ -163,6 +163,10 @@ UMV 自有的独立代码采用 **GNU 通用公共许可证第 2 版或任一更
 
 mpv 核心、基于第三方代码的修改和单独标注许可的文件适用各自的版权与许可声明。随附组件的许可证保存在对应源码或运行包内。[mpv 核心版权说明](src/core/Copyright)
 
+## 贡献者
+
+参与 UMV 项目的 AI 助手包括 OpenAI GPT-6.2、OpenAI GPT-6 和 Anthropic Claude。
+
 [setup]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.5/umv-0.3.5-windows-x64-setup.exe
 [portable]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.5/umv-0.3.5-windows-x64-portable.zip
 [latest]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/latest
