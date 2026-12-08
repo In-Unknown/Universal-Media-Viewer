@@ -159,7 +159,7 @@ python release/build_release.py --version 0.3.5
 
 构建中间产物在 `build/`。最终的便携 ZIP、安装 EXE、源码 ZIP 和 `SHA256SUMS.txt` 在 `release/dist/`。维护者可用 `python release/publish.py patch -m "fix(cleanup): 避免定期清理抢占窗口焦点"` 完成提交、构建、本机部署和 GitHub 发布。程序图标的 SVG 源文件及版本轮换规则见[发布指南](release/README.md)。
 
-UMV 自有的独立代码采用 **GNU 通用公共许可证第 2 版或任一更新版本**（GPL-2.0-or-later）。再分发时须遵守相应版本的 GPL，包括分发二进制时对完整对应源码的要求。[UMV 许可证](LICENSE)
+UMV 自有的独立代码采用 **GNU 通用公共许可证第 2 版或任一更新版本**（GPL-2.0-or-later）。再分发时须遵守相应版本的 GPL，包括分发二进制时对完整对应源码的要求。[GPL 正文](LICENSE) · [UMV 授权范围与第三方声明](NOTICE.md)
 
 mpv 核心、基于第三方代码的修改和单独标注许可的文件适用各自的版权与许可声明。随附组件的许可证保存在对应源码或运行包内。[mpv 核心版权说明](src/core/Copyright)
 
