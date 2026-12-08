@@ -28,4 +28,6 @@ The [full format list](README.md#支持的格式) covers 192 file extensions. UM
 
 ## Contributors
 
-OpenAI GPT-6.2, OpenAI GPT-6 and Anthropic Claude contributed to UMV as AI assistants.
+**Project leadership and planning**　[@In-Unknown](https://github.com/In-Unknown) leads UMV’s design and development, sets the product direction, plans and prioritizes features, and defines acceptance criteria through hands-on use.
+
+**AI assistants**　OpenAI GPT-6.2 Astra, OpenAI GPT-6 Astra and Anthropic Claude Opus 5.5.

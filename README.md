@@ -165,7 +165,9 @@ mpv 核心、基于第三方代码的修改和单独标注许可的文件适用�
 
 ## 贡献者
 
-参与 UMV 项目的 AI 助手包括 OpenAI GPT-6.2、OpenAI GPT-6 和 Anthropic Claude。
+**项目主导与规划**　[@In-Unknown](https://github.com/In-Unknown) 主导 UMV 的设计与开发，决定产品方向、规划功能和开发优先级，并通过实际使用确定验收标准。
+
+**AI 助手**　OpenAI GPT-6.2 Astra、OpenAI GPT-6 Astra 和 Anthropic Claude Opus 5.5。
 
 [setup]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.5/umv-0.3.5-windows-x64-setup.exe
 [portable]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.5/umv-0.3.5-windows-x64-portable.zip
