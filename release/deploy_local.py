@@ -29,15 +29,15 @@ def command(code):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--version', default='0.3.4')
+    parser.add_argument('--version', default=(ROOT/'release/VERSION').read_text().strip())
     parser.add_argument('--existing-package', action='store_true', help='Deploy an already built, verified package')
     parser.add_argument('--output', type=Path, default=ROOT / 'release/dist', help='Release package directory')
     args = parser.parse_args()
     import re
-    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?', args.version):
+    if not re.fullmatch(r'[0-9]+\.[0-9]+\.[0-9]+(?:beta|alpha|gamma|-[A-Za-z0-9.-]+)?', args.version):
         raise ValueError('Invalid version')
     target = APPS / ('umv-' + args.version)
-    if target.resolve().parent != APPS or target.is_symlink() or target.is_junction():
+    if target.resolve().parent != APPS or release_cleanup.linked(target):
         raise ValueError('Deployment target must be a direct, unlinked child of C:/Apps')
     if not args.existing_package:
         subprocess.run([sys.executable, str(ROOT / 'release/build_release.py'),
@@ -51,9 +51,13 @@ def main():
     previous = Path(json.loads(STATE.read_text())['runtime']) if STATE.exists() else target
     if previous.resolve().parent != APPS or not previous.name.startswith('umv-'):
         raise ValueError('Unexpected previous installation path')
-    if previous.is_symlink() or previous.is_junction():
+    if release_cleanup.linked(previous):
         raise ValueError('Linked previous installation')
-    if target.exists() and target != previous and any(target.iterdir()):
+    pending = STATE.with_suffix('.pending.json')
+    intent = {'runtime': str(target), 'version': args.version, 'archive_sha256': expected}
+    recovering = (pending.is_file() and json.loads(pending.read_text()) == intent and
+                  (target/'RELEASE-MANIFEST.json').is_file())
+    if not recovering and target.exists() and target != previous and any(target.iterdir()):
         raise ValueError('Target already contains another installation')
     with tempfile.TemporaryDirectory(prefix='umv-deploy-', dir=APPS) as folder:
         staged = Path(folder) / 'payload'
@@ -77,6 +81,16 @@ def main():
             with (staged / name).open('rb') as source:
                 if hashlib.file_digest(source, 'sha256').hexdigest() != entry['sha256']:
                     raise ValueError('Extracted runtime hash mismatch')
+        if recovering:
+            if (staged/'RELEASE-MANIFEST.json').read_bytes() != (target/'RELEASE-MANIFEST.json').read_bytes():
+                raise ValueError('Interrupted deployment belongs to a different package')
+            for name, entry in manifest['files'].items():
+                with (target/name).open('rb') as stream:
+                    if hashlib.file_digest(stream, 'sha256').hexdigest() != entry['sha256']:
+                        raise ValueError('Interrupted deployment contains different files')
+            initialize(target)
+            finish(target, intent, pending, archive)
+            return
         windows = previous / 'portable_config/windows'
         if previous.exists():
             if not (previous / 'RELEASE-MANIFEST.json').is_file():
@@ -90,23 +104,32 @@ def main():
                     'Get-Process explorer -ErrorAction SilentlyContinue | Where-Object {$_.SessionId -eq $s} | Stop-Process -Force')
             if previous.exists():
                 for path in previous.rglob('*'):
-                    if path.is_symlink() or path.is_junction():
+                    if release_cleanup.linked(path):
                         raise ValueError('Refusing to delete a runtime containing links')
                 shutil.rmtree(previous)
             if target.exists():
                 target.rmdir()
+            release_cleanup.write_json(pending, intent)
             shutil.move(str(staged), target)
-            windows = target / 'portable_config/windows'
-            powershell(windows / 'install-shell.ps1')
-            powershell(windows / 'install-media-source.ps1')
-            powershell(windows / 'install-association-guard.ps1')
+            initialize(target)
         finally:
             command('Start-Process -FilePath (Join-Path $env:SystemRoot "explorer.exe") -WindowStyle Hidden')
+    finish(target, intent, pending, archive)
+
+
+def initialize(target):
+    windows = target / 'portable_config/windows'
+    powershell(windows / 'install-shell.ps1')
+    powershell(windows / 'install-media-source.ps1')
+    powershell(windows / 'install-association-guard.ps1')
+
+
+def finish(target, intent, pending, archive):
     subprocess.Popen([str(target / 'umv.exe'), '--idle=yes', '--force-window=yes'], cwd=target)
-    STATE.write_text(json.dumps({'runtime': str(target), 'version': args.version,
-                                 'archive_sha256': expected}, indent=2))
+    release_cleanup.write_json(STATE, intent)
+    pending.unlink(missing_ok=True)
     print('Deployed and initialized', target)
-    release_cleanup.cleanup(archive.parent, args.version, STATE)
+    release_cleanup.cleanup(archive.parent, intent['version'], STATE)
 
 
 if __name__ == '__main__':

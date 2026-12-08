@@ -6,6 +6,7 @@ $sid=[Security.Principal.WindowsIdentity]::GetCurrent().User.Value
 $taskName='UMV portable cleanup '+$sid
 $store=Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'UMV\PortableCleanup'
 $taskScript=Join-Path $store 'portable-cleanup.ps1'
+$launcher=Join-Path $store 'portable-cleanup.js'
 
 function Missing-Player($root) {
     if (![IO.Directory]::Exists([IO.Path]::GetPathRoot($root))) {return $false}
@@ -74,17 +75,32 @@ try{
         $record=Join-Path $store $id
         $owner=Join-Path $record 'owner.txt'
         $saved=Join-Path $record 'RELEASE-MANIFEST.json'
-        if((Test-Path -LiteralPath $owner) -and (Test-Path -LiteralPath $taskScript) -and
+        $service=New-Object -ComObject Schedule.Service
+        $service.Connect()
+        $folder=$service.GetFolder('\')
+        $hostPath=Join-Path ([Environment]::SystemDirectory) 'wscript.exe'
+        $arguments='//B //NoLogo //E:JScript "'+$launcher+'"'
+        $registered=$null
+        try {$registered=$folder.GetTask($taskName)} catch {
+            if ($_.Exception.GetBaseException().HResult -ne -2147024894) {throw}
+        }
+        $actionCurrent=$false
+        if ($registered) {
+            $actions=$registered.Definition.Actions
+            $actionCurrent=$actions.Count -eq 1 -and $actions.Item(1).Path -eq $hostPath -and $actions.Item(1).Arguments -ceq $arguments
+        }
+        $launcherSource=Join-Path $PSScriptRoot 'portable-cleanup.js'
+        if($actionCurrent -and [IO.File]::Exists($owner) -and [IO.File]::Exists($taskScript) -and [IO.File]::Exists($launcher) -and
+           (Get-FileHash -LiteralPath $launcher).Hash -eq (Get-FileHash -LiteralPath $launcherSource).Hash -and
            [IO.File]::GetLastWriteTimeUtc($saved) -eq [IO.File]::GetLastWriteTimeUtc($manifest) -and
-           [IO.File]::GetLastWriteTimeUtc($taskScript) -eq [IO.File]::GetLastWriteTimeUtc($PSCommandPath)){return}
+           (Get-FileHash -LiteralPath $taskScript).Hash -eq (Get-FileHash -LiteralPath $PSCommandPath).Hash){return}
         [void][IO.Directory]::CreateDirectory($record)
+        Copy-Item -LiteralPath $launcherSource -Destination $launcher -Force
         Copy-Item -LiteralPath $PSCommandPath -Destination $taskScript -Force
         Copy-Item -LiteralPath $manifest -Destination $saved -Force
         foreach($name in 'media-association-guard.exe','media-formats.json','shell-policy.json','uninstall-explorer.ps1'){
             Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination (Join-Path $record $name) -Force
         }
-        $service=New-Object -ComObject Schedule.Service
-        $service.Connect()
         $task=$service.NewTask(0)
         $task.RegistrationInfo.Description='Clean up deleted UMV portable copies for this user.'
         $task.Principal.UserId=$sid
@@ -101,10 +117,10 @@ try{
         $daily.Repetition.Interval='PT15M'
         $daily.Repetition.Duration='P1D'
         $action=$task.Actions.Create(0)
-        $action.Path=Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\powershell.exe'
+        $action.Path=$hostPath
         $action.WorkingDirectory=[Environment]::SystemDirectory
-        $action.Arguments='-NoLogo -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "'+$taskScript+'" -Mode Collect'
-        [void]$service.GetFolder('\').RegisterTaskDefinition($taskName,$task,6,$sid,$null,3,$null)
+        $action.Arguments=$arguments
+        [void]$folder.RegisterTaskDefinition($taskName,$task,6,$sid,$null,3,$null)
         [IO.File]::WriteAllText($owner,$root)
         return
     }
@@ -151,6 +167,7 @@ try{
         $service=New-Object -ComObject Schedule.Service
         $service.Connect()
         $service.GetFolder('\').DeleteTask($taskName,0)
+        [IO.File]::Delete($launcher)
         [IO.File]::Delete($taskScript)
         [IO.Directory]::Delete($store,$false)
     }

@@ -70,6 +70,9 @@ try {
     }
     New-Item -ItemType Directory -Path $stage -Force | Out-Null
     Copy-Item -LiteralPath (Join-Path $build 'mpv.exe') -Destination (Join-Path $stage 'mpv.exe')
+    # Keep the full debugger image in the build directory, outside the distribution.
+    & (Join-Path $bin 'strip.exe') --strip-debug (Join-Path $stage 'mpv.exe')
+    if ($LASTEXITCODE) { throw 'Could not strip the staged core debug information' }
     $queue = [Collections.Generic.Queue[string]]::new()
     $queue.Enqueue((Join-Path $stage 'mpv.exe'))
     $seen=@{};$systemImports=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)

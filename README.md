@@ -2,7 +2,7 @@
 
 在资源管理器里双击一份 Photoshop 合成稿、一张 EXR 渲染图、一段录屏或一首歌，都可以用 UMV 打开。它是一款免费开源、无广告的 Windows 媒体查看器，文件关联覆盖 **192 个扩展名**。
 
-**Windows x64 · v0.3.4**　[更新说明][release] · [SHA-256 校验][sums] · [反馈问题](https://github.com/In-Unknown/Universal-Media-Viewer/issues/new/choose) · [GPL-2.0-or-later](LICENSE)
+**Windows x64 · v0.3.5**　[更新说明][release] · [SHA-256 校验][sums] · [反馈问题](https://github.com/In-Unknown/Universal-Media-Viewer/issues/new/choose) · [GPL-2.0-or-later](LICENSE)
 
 | **[下载安装版 · EXE][setup]** | **[下载便携版 · ZIP][portable]** |
 | --- | --- |
@@ -151,21 +151,21 @@ UMV 基于 mpv。播放器核心和 UMV 对核心的修改都在仓库中，窗�
 | [`native/mpv/`](native/mpv/BUILD.md) | 核心构建环境、依赖版本和运行时验证流程。 |
 | [`release/`](release/README.md) | 打包脚本、安装向导、程序图标和发布流程。 |
 
-可以克隆仓库，或下载 [v0.3.4 源码包][source]。在 Windows 构建机上按[核心构建指南](native/mpv/BUILD.md)和[发布指南](release/README.md)准备依赖后，从仓库根目录运行：
+可以克隆仓库，或下载 [v0.3.5 源码包][source]。在 Windows 构建机上按[核心构建指南](native/mpv/BUILD.md)和[发布指南](release/README.md)准备依赖后，从仓库根目录运行：
 
 ```powershell
-python release/build_release.py --version 0.3.4
+python release/build_release.py --version 0.3.5
 ```
 
-构建中间产物在 `build/`。最终的便携 ZIP、安装 EXE、源码 ZIP 和 `SHA256SUMS.txt` 在 `release/dist/`。发布脚本支持将已验证的产物上传到 GitHub Releases。程序图标的 SVG 源文件及版本轮换规则见[发布指南](release/README.md)。
+构建中间产物在 `build/`。最终的便携 ZIP、安装 EXE、源码 ZIP 和 `SHA256SUMS.txt` 在 `release/dist/`。维护者可用 `python release/publish.py patch -m "fix(cleanup): 避免定期清理抢占窗口焦点"` 完成提交、构建、本机部署和 GitHub 发布。程序图标的 SVG 源文件及版本轮换规则见[发布指南](release/README.md)。
 
 UMV 自有的独立代码采用 **GNU 通用公共许可证第 2 版或任一更新版本**（GPL-2.0-or-later）。再分发时须遵守相应版本的 GPL，包括分发二进制时对完整对应源码的要求。[UMV 许可证](LICENSE)
 
 mpv 核心、基于第三方代码的修改和单独标注许可的文件适用各自的版权与许可声明。随附组件的许可证保存在对应源码或运行包内。[mpv 核心版权说明](src/core/Copyright)
 
-[setup]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.4/umv-0.3.4-windows-x64-setup.exe
-[portable]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.4/umv-0.3.4-windows-x64-portable.zip
+[setup]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.5/umv-0.3.5-windows-x64-setup.exe
+[portable]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.5/umv-0.3.5-windows-x64-portable.zip
 [latest]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/latest
-[release]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/tag/v0.3.4
-[sums]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.4/SHA256SUMS.txt
-[source]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.4/umv-0.3.4-source.zip
+[release]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/tag/v0.3.5
+[sums]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.5/SHA256SUMS.txt
+[source]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.5/umv-0.3.5-source.zip

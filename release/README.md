@@ -1,10 +1,26 @@
 # Windows 发布包
 
-本机源码、Git 和构建输出统一位于 `C:\D\01-Projects\02-PersonalDev\UMV`，实际运行目录为 `C:\Apps\umv-0.3.4`。
-每次修改从源码目录执行 `python release/deploy_local.py --version 0.3.4`。脚本构建便携包并验证 SHA-256，停止旧运行进程、恢复旧关联、清空运行目录，从新 ZIP 解压后重新注册并执行首次启动。按用户要求清空用户设置、播放记录和缓存。版本升级时更换版本参数，脚本从 `release/local-deployment.json` 读取旧运行目录。
+## 发布一个版本
+
+在 Windows 构建机的仓库根目录、`main` 分支中运行。需要 Python 3.11 或更新版本、下文所列构建工具以及有推送和 Releases 写权限的 GitHub 凭据。
+
+~~~powershell
+python release/publish.py patch -m "fix(cleanup): 避免定期清理抢占窗口焦点"
+~~~
+
+| 参数 | 从 0.3.4 开始时 | 程序图标 |
+| --- | --- | --- |
+| `patch` | 0.3.5 | 沿用 |
+| `minor` | 0.4.0 | 沿用 |
+| `major` | 1.0.0 | 轮换 |
+
+按用户可见的变化选择级别。修复缺陷选 patch；同时调整内部发布工具仍可随这次修复一起交付。通常使用上面三种正式发布。更小的试用更新可以把类型选为 `beta`，例如 0.4.0 → 0.4.1beta。再用 `alpha`、`gamma` 依次晋级，或用 `stable` 提前转正；gamma 之后只能转为同一数字版本的正式版。GitHub 将试用版标为 Pre-release，首页和 Latest 继续指向上一正式版。试用和转正沿用同一图标。
+
+命令把当前未忽略的改动与版本号、README 下载链接、图标一起提交。提交信息也用于 Release 说明。同一套构建先部署到本机，再推送主线和标签，验证 GitHub 上的四个附件后发表正式 Release。远端附件和本机便携包的 SHA-256 均匹配才清理本次发布目录。中断后运行 `python release/publish.py --resume`，复用原版本、提交和已验证的同名附件。进度保存在忽略跟踪的 `release/dist/`。
+
 发布入口先从 `src/core/` 增量编译核心，源码或产物改变时重新验证，再从 `build/runtime/` 打包。其他原生辅助组件的改动仍需运行各自构建脚本。`--existing-package` 只用于部署已构建且校验通过的包。
 
-程序图标按 `release/assets/app-icons/` 的编号 SVG 轮换：当前功能版本使用 `01.svg`，维修版本沿用。`build_app_icon.py` 生成多尺寸 ICO 并更新 `umv.exe` 图标资源；安装向导和开始菜单快捷方式使用同一 ICO。发布前会核对这三者与选中 SVG 的一致性。
+程序图标由 `release/assets/app-icons/current.json` 记录。首次从 0.x 升到 1.0.0 时会从 01 换到 02，之后每次 major 按编号选下一份 SVG，末尾回到 01。安装向导、快捷方式和程序 EXE 使用同一个图标。单独部署开发版可运行 `python release/deploy_local.py`，默认版本取自 `release/VERSION`。
 
 `build_release.py` 从当前工作树生成三个互不混淆的文件：
 
@@ -52,7 +68,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File portable_config/windows/ensu
 python release/build_release.py --version 1.0.0 --upload
 ```
 
-默认创建草稿发布并上传两个 Windows 包、源码包和校验文件。明确要公开时加 `--publish`。可用 `--tag` 和 `--repo owner/name` 指定目标；已存在同名资产时脚本会拒绝覆盖。上传要求当前编译结果与完整验证记录一致；若临时构建目录已经清理，可核对 `deploy-runtime.py` 在验证通过后保存的活动部署记录及所有已安装文件哈希。
+默认创建草稿发布并上传两个 Windows 包、源码包和校验文件。明确要公开时加 `--publish`。可用 `--tag` 和 `--repo owner/name` 指定目标；同名且哈希相同的附件会复用，哈希不同的会保留并报错。上传要求当前编译结果与完整验证记录一致；若临时构建目录已经清理，可核对 `deploy-runtime.py` 在验证通过后保存的活动部署记录及所有已安装文件哈希。
 
 ## 源码边界
 

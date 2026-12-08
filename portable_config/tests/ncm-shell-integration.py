@@ -1,4 +1,5 @@
 """Actual Shell thumbnails/icons and shared taskbar identity for NCM and MP3."""
+import argparse
 import ctypes as c, json, subprocess, time, uuid
 from ctypes import wintypes as wt
 from pathlib import Path
@@ -6,7 +7,6 @@ from PIL import Image,ImageStat
 from player_session import Player,ROOT
 from window_capture import window
 OUT=ROOT/'task-records/2026-11-17-ncm-playback/verification'
-SAMPLE=Path(r'C:\Users\LiuXinYu\Desktop\test\贝多芬：月光奏鸣曲 第三乐章 - 纳兰慧心.ncm')
 shell,ole=c.OleDLL('shell32'),c.OleDLL('ole32')
 class GUID(c.Structure):_fields_=[('data',c.c_ubyte*16)]
 def guid(text):return GUID((c.c_ubyte*16).from_buffer_copy(uuid.UUID(text).bytes_le))
@@ -27,17 +27,26 @@ def properties(w):
     return result
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('sample', type=Path, help='NCM audio sample with embedded cover art')
+    parser.add_argument('reference_mp3', type=Path, help='MP3 reference with embedded cover art')
+    args = parser.parse_args()
+    if not args.sample.is_file():
+        parser.error('sample must be an existing file')
+    if not args.reference_mp3.is_file():
+        parser.error('reference_mp3 must be an existing file')
+    OUT.mkdir(parents=True, exist_ok=True)
     ole.CoInitialize(None);report={}
     probe=ROOT/'portable_config/tests/shell-media-probe.exe'
     for mode in ('icon-only','thumbnail-only'):
         prefix=OUT/('ncm-'+mode)
-        r=subprocess.run([str(probe),str(SAMPLE),str(prefix),mode],capture_output=True,timeout=15,creationflags=subprocess.CREATE_NO_WINDOW)
+        r=subprocess.run([str(probe),str(args.sample.resolve()),str(prefix),mode],capture_output=True,timeout=15,creationflags=subprocess.CREATE_NO_WINDOW)
         assert r.returncode==0,r.stdout.decode(errors='replace')
         report[mode]=r.stdout.decode(errors='replace')
     for suffix in ('icon-only-icon.bmp','thumbnail-only-thumbnail.bmp'):
         with Image.open(OUT/('ncm-'+suffix)) as im:assert max(ImageStat.Stat(im.convert('RGB')).stddev)>10
     with Player(OUT/'group-ncm') as a,Player(OUT/'group-mp3') as b:
-        for p,path in ((a,SAMPLE),(b,OUT/'reference.mp3')):
+        for p,path in ((a,args.sample.resolve()),(b,args.reference_mp3.resolve())):
             p.cmd('set_property','mute',True);p.cmd('loadfile',str(path))
             p.wait(lambda:(p.prop('user-data/viewer/taskbar-thumbnail') or {}).get('source')=='cover',12)
         def same_group():

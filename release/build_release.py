@@ -86,6 +86,8 @@ def runtime_path(path: PurePosixPath) -> bool:
     if parts[1] == "icons" and path.suffix.lower() in {".py", ".cjs"}:
         return False
     if parts[1] == "windows":
+        if path.parent == PurePosixPath("portable_config/windows/resvg-shell") and path.match("unins*"):
+            return False
         if len(parts) > 2 and parts[2] == "ffmpeg-headers":
             return False
         if path.suffix.lower() in EXCLUDE_RUNTIME_SUFFIXES:
@@ -115,7 +117,7 @@ def local_file(path: PurePosixPath) -> Path:
     if path == POPUP:
         return RUNTIME / path
     candidate = (RUNTIME if len(path.parts) == 1 and path.suffix.lower() in {".exe", ".dll", ".com"} else ROOT).joinpath(*path.parts)
-    if not candidate.is_file() or candidate.is_symlink() or candidate.is_junction():
+    if not candidate.is_file() or release_cleanup.linked(candidate):
         raise RuntimeError(f"Missing or linked release input: {path}")
     return candidate
 
@@ -186,6 +188,7 @@ def validate_runtime(paths: set[PurePosixPath]) -> None:
         PurePosixPath("portable_config/windows/install-shell.ps1"),
         PurePosixPath("portable_config/windows/explorer-alert-policy.ps1"),
         PurePosixPath("portable_config/windows/portable-cleanup.ps1"),
+        PurePosixPath("portable_config/windows/portable-cleanup.js"),
         PurePosixPath("portable_config/windows/install-association-guard.ps1"),
         PurePosixPath("portable_config/windows/uninstall-runtime.ps1"),
         PurePosixPath("portable_config/windows/media-association-guard.exe"),
@@ -262,6 +265,17 @@ def prepare_native_runtime() -> None:
         test_python = os.environ.get("UMV_TEST_PYTHON", sys.executable)
         subprocess.run([test_python, str(ROOT / "native/mpv/verify-runtime.py")], cwd=ROOT, check=True)
     subprocess.run([sys.executable, str(ROOT / "native/mpv/deploy-runtime.py")], cwd=ROOT, check=True)
+
+
+def verify_build_paths(files: list[Path]) -> None:
+    """Catch paths from debug data, wide C assertions and Rust panic locations."""
+    prefixes = {value for path in (ROOT, Path.home()) for value in (str(path), path.as_posix())}
+    needles = {prefix.lower().encode(encoding) for prefix in prefixes
+               for encoding in ("utf-8", "utf-16-le")}
+    for file in files:
+        data = file.read_bytes().lower()
+        if any(needle in data for needle in needles):
+            raise RuntimeError(f"Local build path embedded in {file.name}")
 
 
 def validate_native_build() -> str:
@@ -381,7 +395,7 @@ def validate_powershell_scripts() -> None:
         raise RuntimeError("Windows PowerShell syntax check failed: " + result.stderr.strip())
 
 
-def upload(repo: str, tag: str, commit: str, assets: list[Path], publish: bool) -> list[dict]:
+def upload(repo: str, tag: str, commit: str, assets: list[Path], publish: bool, notes: str = "", *, prerelease: bool = False) -> list[dict]:
     token = github_token()
     base = f"https://api.github.com/repos/{repo}/releases"
     release = None
@@ -406,25 +420,39 @@ def upload(repo: str, tag: str, commit: str, assets: list[Path], publish: bool) 
                 "- AI：PDF 兼容型按视窗矢量重绘；PostScript 型 AI/EPS 使用完整打包的 Ghostscript 运行时。\n"
                 "- `*-source.zip` 为单独整理的源码包；`SHA256SUMS.txt` 用于校验下载。\n\n"
                 "安装向导在安装期间准备并校验 FFmpeg 和 ffprobe；便携版已内置。若 Windows 拒绝修改受保护的默认应用，请在系统设置中手动选择。")
-        payload = {"tag_name": tag, "target_commitish": commit, "name": tag, "draft": True,
-                   "body": body}
+        payload = {"tag_name": tag, "target_commitish": commit, "name": tag, "draft": True, "prerelease": prerelease,
+                   "body": (notes.strip() + "\n\n" + body).strip()}
         release = api("POST", base, token, json.dumps(payload).encode("utf-8"))
     if release.get("draft") and release.get("target_commitish") != commit:
         release = api("PATCH", base + "/" + str(release["id"]), token,
                       json.dumps({"target_commitish": commit}).encode("utf-8"))
-    existing = {item["name"] for item in release.get("assets", [])}
-    duplicate = existing.intersection(path.name for path in assets)
-    if duplicate:
-        raise RuntimeError("Release already contains matching assets; refusing to replace them")
+    assets_api = base + "/" + str(release["id"]) + "/assets?per_page=100"
+    existing = {item["name"]: item for item in api("GET", assets_api, token)}
     upload_url = release["upload_url"].split("{", 1)[0]
+    hashes = {path.name: "sha256:" + sha256(path) for path in assets}
     for path in assets:
-        url = upload_url + "?" + urllib.parse.urlencode({"name": path.name})
-        upload_asset(url, token, path)
-        print("Uploaded", path.name)
+        prior = existing.get(path.name)
+        if prior:
+            if prior.get("state") == "uploaded" and prior.get("digest") == hashes[path.name]:
+                continue
+            # An interrupted GitHub upload can leave an empty starter in our draft.
+            if release.get("draft") and prior.get("state") == "starter" and prior.get("size") == 0:
+                api("DELETE", base + "/assets/" + str(prior["id"]), token)
+            else:
+                raise RuntimeError("Release already has a different asset: " + path.name)
+        upload_asset(upload_url + "?" + urllib.parse.urlencode({"name": path.name}), token, path)
+        print("Uploaded", path.name, flush=True)
+    remote = api("GET", assets_api, token)
+    received = {item["name"]: item.get("digest") for item in remote if item.get("state") == "uploaded"}
+    if any(received.get(name) != digest for name, digest in hashes.items()):
+        raise RuntimeError("GitHub asset hashes differ from the local build")
     if publish and release.get("draft"):
-        api("PATCH", base + "/" + str(release["id"]), token, b'{"draft":false}')
+        settings = {"draft": False, "prerelease": prerelease, "make_latest": "false" if prerelease else "true"}
+        release = api("PATCH", base + "/" + str(release["id"]), token, json.dumps(settings).encode())
+    if publish and release.get("draft"):
+        raise RuntimeError("GitHub release is still a draft")
     print("Release:", release["html_url"])
-    return api("GET", base + "/" + str(release["id"]) + "/assets?per_page=100", token)
+    return remote
 
 
 def main() -> None:
@@ -472,6 +500,7 @@ def main() -> None:
     runtime.update(verified_document_runtime())
     runtime.update(verified_vector_runtime())
     validate_runtime(runtime)
+    verify_build_paths([local_file(PurePosixPath(name)) for name in ("umv.exe", "umv-standby.exe", "subrandr-0.dll")])
     source = {path for path in tracked if source_path(path)}
     for path in source:
         file = local_file(path)

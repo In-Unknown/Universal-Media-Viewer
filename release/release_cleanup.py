@@ -4,7 +4,16 @@ import json
 import os
 import re
 import tempfile
+import stat
 from pathlib import Path
+
+
+def linked(path):
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    return stat.S_ISLNK(info.st_mode) or bool(getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT)
 
 
 def filenames(version):
@@ -22,10 +31,14 @@ def uploaded(output, version, assets):
     if any(not re.fullmatch(r"sha256:[0-9a-f]{64}", hashes.get(n) or "") for n in names):
         raise ValueError("Missing uploaded asset or GitHub SHA-256; local packages retained")
     receipt = output / f".uploaded-{version}.json"
-    with tempfile.NamedTemporaryFile(mode="w", dir=output, delete=False, encoding="utf8") as f:
-        json.dump({n: hashes[n][7:] for n in names}, f)
+    write_json(receipt, {n: hashes[n][7:] for n in names})
+
+
+def write_json(path, data):
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False, encoding="utf8") as f:
+        json.dump(data, f, ensure_ascii=False)
     try:
-        os.replace(f.name, receipt)
+        os.replace(f.name, path)
     finally:
         Path(f.name).unlink(missing_ok=True)
 

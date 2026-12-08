@@ -286,6 +286,18 @@ sources = files(
 
 # compiler stuff
 cc = meson.get_compiler('c')
+fsmod = import('fs')
+checkout = fsmod.parent(fsmod.parent(meson.project_source_root())).replace('\\', '/')
+build_options = meson.build_options().strip().replace('\\', '/')
+if fsmod.is_file(checkout / 'native/mpv/source-lock.json')
+    build_options = build_options.replace(checkout + '/', './')
+    # GCC can embed __FILE__ from inline functions in dependency headers.
+    if cc.get_id() == 'gcc'
+        foreach prefix : [checkout, checkout.replace('/', '\\')]
+            add_project_arguments('-ffile-prefix-map=' + prefix + '=.', language: ['c', 'cpp'])
+        endforeach
+    endif
+endif
 
 flags = ['-D_FILE_OFFSET_BITS=64']
 flags_c = []
@@ -1780,7 +1792,8 @@ endif
 
 # Set config.h
 conf_data = configuration_data()
-conf_data.set_quoted('CONFIGURATION', meson.build_options().strip().replace('\\', '\\\\'))
+# Build options are shown by --version. Keep paths into the checkout relative.
+conf_data.set_quoted('CONFIGURATION', build_options)
 conf_data.set_quoted('DEFAULT_OPTICAL_DEVICE', optical_device)
 
 # Loop over all features in the build, create a define and add them to config.h

@@ -4,7 +4,7 @@
 
 ## 源码与本机运行版
 
-源码、Git 和构建输出位于 `C:\D\01-Projects\02-PersonalDev\UMV`。
+源码、Git 和构建输出位于 本仓库根目录。
 本机实际运行版位于 `C:\Apps\umv-<版本号>`，当前部署版本以 `release/local-deployment.json` 为准。
 只在源码目录修改。完成运行时修改后运行 `python release/deploy_local.py --version <版本号>`，
 从源码生成便携包，停止旧版并撤销旧关联，清空运行目录，再解压新包、注册初始化并启动。

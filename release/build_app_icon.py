@@ -80,7 +80,7 @@ def embed(executable: Path, images: list[bytes]) -> None:
             raise ctypes.WinError(ctypes.get_last_error())
 
 
-def build(index: int | None, verify: bool) -> None:
+def build(index: int | None, verify: bool, *, icon_only: bool = False) -> None:
     selection = ROOT / "release" / "assets" / "app-icons" / "current.json"
     current = json.loads(selection.read_text(encoding="utf-8"))["index"]
     if index is None:
@@ -92,13 +92,17 @@ def build(index: int | None, verify: bool) -> None:
     source = ROOT / "build/runtime/mpv.exe"
     destination = ROOT / "build/runtime/umv.exe"
     icon = ROOT / "portable_config" / "icons" / "app.ico"
-    if not all(path.is_file() for path in (svg, renderer, source)):
+    if not all(path.is_file() for path in (svg, renderer)) or (not icon_only and not source.is_file()):
         raise RuntimeError("App icon source, renderer, or verified native player is missing")
     with tempfile.TemporaryDirectory(prefix="umv-icon-") as temporary:
         folder = Path(temporary)
         images = render(svg, renderer, folder)
         generated_icon = folder / "app.ico"
         generated_icon.write_bytes(icon_file(images))
+        if icon_only:
+            os.replace(generated_icon, icon)
+            selection.write_text(json.dumps({"index": index}) + "\n", encoding="utf-8")
+            return
         generated_exe = folder / "umv.exe"
         shutil.copy2(source, generated_exe)
         embed(generated_exe, images)

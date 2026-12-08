@@ -1,4 +1,5 @@
 """Verify all managed associations and event-driven repair in three categories."""
+import argparse
 import ctypes, json, os, subprocess, sys, time, winreg
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
@@ -37,6 +38,12 @@ def wait(check,seconds=5):
 def status():return json.loads(STATUS.read_text())
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('sample', type=Path, help='NCM audio sample with embedded cover art')
+    args = parser.parse_args()
+    if not args.sample.is_file():
+        parser.error('sample must be an existing file')
+    OUT.mkdir(parents=True, exist_ok=True)
     wait(lambda:status().get('formats')==sum(map(len,FORMATS.values())))
     protected=[]
     effective=[]
@@ -103,7 +110,7 @@ def main():
     assert read(r'Software\Microsoft\Windows\CurrentVersion\Run','mpv Viewer Associations')
     assert after['ok'],after
     assert all(resolves_to_player(ext) for extensions in FORMATS.values() for ext in extensions)
-    result=subprocess.run([str(ROOT/'portable_config/tests/shell-open-probe.exe'),str(Path(r'C:\Users\LiuXinYu\Desktop\test\贝多芬：月光奏鸣曲 第三乐章 - 纳兰慧心.ncm'))],capture_output=True,timeout=10,creationflags=subprocess.CREATE_NO_WINDOW)
+    result=subprocess.run([str(ROOT/'portable_config/tests/shell-open-probe.exe'),str(args.sample.resolve())],capture_output=True,timeout=10,creationflags=subprocess.CREATE_NO_WINDOW)
     assert result.returncode==0,result.stdout.decode(errors='replace')
     report={'maintenance_test_passed':True,'all_defaults_set':not protected,'protected_defaults':protected,'managed':{k:len(v) for k,v in FORMATS.items()},'repairs':repairs,'idle_checks':after['checks']-before['checks'],'shell_execute':result.stdout.decode(errors='replace'),'status':after}
     (OUT/'association-report.json').write_text(json.dumps(report,ensure_ascii=False,indent=2),encoding='utf-8')

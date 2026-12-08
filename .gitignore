@@ -15,6 +15,7 @@ portable_config/tests/cadence/
 .pytest_cache/
 /release/dist/
 /release/local-deployment.json
+/release/local-deployment.pending.json
 
 # Superseded Shell images may remain locked until Explorer exits.
 /portable_config/windows/media-shell-v6.dll
@@ -40,28 +41,10 @@ portable_config/tests/cadence/
 # Downloaded automatically by ensure-media-tools.ps1; never commit binaries.
 /portable_config/windows/ffmpeg/
 
-# Local diagnostic output. Keep task descriptions, source probes and handoffs.
-/task-records/**/*.json
-/task-records/**/*.png
-/task-records/**/*.bmp
-/task-records/**/*.gif
-/task-records/**/*.exe
-/task-records/**/*.mp3
-/task-records/**/*.flac
-/task-records/**/*.wav
-/task-records/**/*.mp4
-/task-records/**/*.mkv
-/task-records/**/*.ncm
-/task-records/**/*.tif
-/task-records/**/*.tiff
-/task-records/**/*.ppm
-/task-records/**/*.rgba
-/task-records/**/lua-checks.txt
-
-# Original user attachments are requirements, not generated test output.
-!/task-records/**/images/**
-!/task-records/**/attachment-manifest.json
-!/task-records/**/attachments.json
+# Local test runs, user attachments and machine-specific records.
+/task-records/
+/portable_config/windows/resvg-shell/unins*.dat
+/portable_config/windows/resvg-shell/unins*.exe
 
 # Compiled core and staged runtime are not source.
 /build/
