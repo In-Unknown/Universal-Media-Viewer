@@ -1,8 +1,8 @@
-# 媒体视听器 · Universal Media Viewer
+# 媒体视听器 · Universal Media Viewer (UMV)
 
-在资源管理器里双击一份 Photoshop 合成稿、一张 EXR 渲染图、一段录屏或一首歌，都可以用 UMV 打开。它是一款免费开源、无广告的 Windows 媒体查看器，文件关联覆盖 **192 个扩展名**。
+通用媒体视听器（UMV）是一款免费开源、无广告的 Windows 看图软件，也能播放视频和音乐。在资源管理器里双击一份 Photoshop 合成稿、一张 EXR 渲染图、一段录屏或一首歌，都可以用它打开。文件关联覆盖 **192 个扩展名**。
 
-**Windows x64 · v0.3.5**　[更新说明][release] · [SHA-256 校验][sums] · [反馈问题](https://github.com/In-Unknown/Universal-Media-Viewer/issues/new/choose) · [GPL-2.0-or-later](LICENSE)
+**Windows x64 · v0.3.5**　[English guide](README.en.md) · [更新说明][release] · [SHA-256 校验][sums] · [反馈问题](https://github.com/In-Unknown/Universal-Media-Viewer/issues/new/choose) · [GPL-2.0-or-later](LICENSE)
 
 | **[下载安装版 · EXE][setup]** | **[下载便携版 · ZIP][portable]** |
 | --- | --- |
