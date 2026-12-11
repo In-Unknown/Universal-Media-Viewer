@@ -72,6 +72,111 @@ public static class Updater {
         }
         return File.Exists(Path.Combine(root,"unins000.exe"))?"installer":"portable";
     }
+    public static string UpdateRoot(string root,string version) {
+        root=Full(root);SafeRoot(root);ParseVersion(version);
+        string name=Path.GetFileName(root);
+        if(!Regex.IsMatch(name,@"^umv-v?\d+\.\d+\.\d+(?:(?:beta|alpha|gamma)|-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$",RegexOptions.IgnoreCase))return root;
+        string target=Path.Combine(Path.GetDirectoryName(root),name.Substring(0,4)+version.TrimStart('v'));
+        SafeRoot(target);return target;
+    }
+    static void CheckTarget(string root,string target) {
+        SafeRoot(target);
+        if(!String.Equals(root,target,StringComparison.OrdinalIgnoreCase) && (Directory.Exists(target) || File.Exists(target)))
+            throw new IOException("新版目标目录已存在，原安装保持不变："+target);
+    }
+    static object Com(object value,string member,System.Reflection.BindingFlags flags,params object[] args) {
+        return value.GetType().InvokeMember(member,flags,null,value,args);
+    }
+    static string ShortcutValue(object shortcut,string name) {
+        return Convert.ToString(Com(shortcut,name,System.Reflection.BindingFlags.GetProperty));
+    }
+    static object OpenShortcut(object shell,string file) {
+        return Com(shell,"CreateShortcut",System.Reflection.BindingFlags.InvokeMethod,file);
+    }
+    static bool OwnedPath(string value,string root) {
+        return !String.IsNullOrEmpty(value) && (String.Equals(value,root,StringComparison.OrdinalIgnoreCase) ||
+            value.StartsWith(root+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase));
+    }
+    static void FindShortcuts(object shell,string folder,string root,List<string> found) {
+        if(!Directory.Exists(folder) || (File.GetAttributes(folder)&FileAttributes.ReparsePoint)!=0)return;
+        try {
+            foreach(string file in Directory.GetFiles(folder,"*.lnk")) {
+                object shortcut=null;
+                try {
+                    if((File.GetAttributes(file)&FileAttributes.ReparsePoint)!=0)continue;
+                    shortcut=OpenShortcut(shell,file);
+                    if(OwnedPath(ShortcutValue(shortcut,"TargetPath"),root))found.Add(file);
+                } catch(System.Runtime.InteropServices.COMException) {}
+                  catch(System.Reflection.TargetInvocationException) {}
+                finally {if(shortcut!=null)System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shortcut);}
+            }
+            foreach(string child in Directory.GetDirectories(folder))FindShortcuts(shell,child,root,found);
+        } catch(UnauthorizedAccessException) {} catch(IOException) {}
+    }
+#if UPDATER_TEST
+    public static string[] TestShortcutFolders;
+#endif
+    public static List<string> CaptureShortcuts(string root) {
+        root=Full(root);
+        string[] folders={Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
+            Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory),
+            Environment.GetFolderPath(Environment.SpecialFolder.Programs),Environment.GetFolderPath(Environment.SpecialFolder.CommonPrograms),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),@"Microsoft\Internet Explorer\Quick Launch\User Pinned")};
+#if UPDATER_TEST
+        if(TestShortcutFolders!=null)folders=TestShortcutFolders;
+#endif
+        var found=new List<string>();object shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+        try {foreach(string folder in folders)FindShortcuts(shell,folder,root,found);}
+        finally {System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell);}
+        return found;
+    }
+    public static void RetargetShortcuts(string oldRoot,string newRoot,IEnumerable files) {
+        oldRoot=Full(oldRoot);newRoot=Full(newRoot);
+        if(String.Equals(oldRoot,newRoot,StringComparison.OrdinalIgnoreCase) || files==null)return;
+        object shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+        try {foreach(object item in files) {
+            string file=Convert.ToString(item);if(!File.Exists(file))continue;
+            object shortcut=OpenShortcut(shell,file);
+            try {
+                if(!OwnedPath(ShortcutValue(shortcut,"TargetPath"),oldRoot))continue;
+                foreach(string field in new[]{"TargetPath","WorkingDirectory","IconLocation"}) {
+                    string value=ShortcutValue(shortcut,field);
+                    if(OwnedPath(value,oldRoot))Com(shortcut,field,System.Reflection.BindingFlags.SetProperty,newRoot+value.Substring(oldRoot.Length));
+                }
+                Com(shortcut,"Save",System.Reflection.BindingFlags.InvokeMethod);
+            } finally {System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shortcut);}
+        }} finally {System.Runtime.InteropServices.Marshal.FinalReleaseComObject(shell);}
+    }
+    static string LocalRecord(string root) {
+        string marker=Path.Combine(root,"LOCAL-DEPLOYMENT.json");
+        if(!File.Exists(marker))return "";
+        string path=Full(Text(Object(File.ReadAllText(marker,Utf8)),"path"));NoLinks(path);
+        var record=Object(File.ReadAllText(path,Utf8));
+        if(!String.Equals(Full(Text(record,"runtime")),Full(root),StringComparison.OrdinalIgnoreCase))
+            throw new IOException("本机部署记录已指向另一份安装。");
+        return path;
+    }
+    static void SaveLocalRecord(IDictionary<string,object> job,string original,string target,Dictionary<string,object> release) {
+        string path=Text(job,"local_record");if(path=="")return;
+        NoLinks(path);var record=Object(File.ReadAllText(path,Utf8));
+        if(!String.Equals(Full(Text(record,"runtime")),Full(original),StringComparison.OrdinalIgnoreCase))
+            throw new IOException("更新期间本机部署记录已改变，恢复信息已保留。");
+        record["runtime"]=target;record["version"]=Text(release,"latest_version");record["archive_sha256"]=Text(release,"sha256");
+        record.Remove("component_overrides");
+        Save(Path.Combine(target,"LOCAL-DEPLOYMENT.json"),new {path=path});
+        string pending=path+"."+Guid.NewGuid().ToString("N")+".tmp";
+        try {Save(pending,record);File.Replace(pending,path,null);}
+        finally {if(File.Exists(pending))File.Delete(pending);}
+    }
+    public static string CompletedRoot(string dir,string original) {
+        string file=Path.Combine(dir,"result.json");
+        if(!File.Exists(file))return Full(original);
+        var result=Object(File.ReadAllText(file,Utf8));string root=Full(Text(result,"root"));
+        if(!String.Equals(root,UpdateRoot(original,Text(result,"version")),StringComparison.OrdinalIgnoreCase) ||
+           Text(ReadInstall(root),"version")!=Text(result,"version") || Kind(root)!=Text(result,"kind"))
+            throw new IOException("更新完成记录与新安装目录不符。");
+        return root;
+    }
     public static string AssetUrl(string value) {
         Uri uri;
         if(!Uri.TryCreate(value,UriKind.Absolute,out uri) || uri.Scheme!="https" || uri.UserInfo!="" || uri.Port!=443 ||
@@ -82,19 +187,51 @@ public static class Updater {
     static HttpWebRequest Request(string url) {
         ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
         var request=(HttpWebRequest)WebRequest.Create(url);
+#if UPDATER_TEST
+        if(TestRequest!=null)request=TestRequest(url);
+#endif
         request.UserAgent="UMV-Updater/1";request.Accept="application/vnd.github+json";
         request.Timeout=20000;request.ReadWriteTimeout=30000;
+#if UPDATER_TEST
+        request.Timeout=TestTimeout;request.ReadWriteTimeout=TestTimeout;
+#endif
         request.UseDefaultCredentials=false;request.Credentials=null;request.CookieContainer=null;
         return request;
     }
 #if UPDATER_TEST
     public static Func<string,string> TestText;
+    public static Func<string,HttpWebRequest> TestRequest;
+    public static int RetryDelay=1000;
+    public static int TestTimeout=20000;
+    public static int SlowSeconds=20;
     public static Action<Dictionary<string,object>,string> TestDownload;
 #endif
     static string GetText(string url) {
 #if UPDATER_TEST
         if(TestText!=null)return TestText(url);
 #endif
+        Exception last=null;
+        for(int attempt=0;attempt<3;attempt++) {
+            try {return GetTextOnce(url);}
+            catch(WebException e) {
+                var response=e.Response as HttpWebResponse;
+                bool retry=response==null || (int)response.StatusCode==429 || (int)response.StatusCode>=500;
+                if(response!=null)response.Close();
+                if(!retry)throw;
+                last=e;
+            } catch(IOException e) {last=e;}
+            if(attempt<2) {Progress("检查版本连接失败，正在重试（"+(attempt+2)+"/3）…",0);Pause();}
+        }
+        throw new IOException("无法连接版本服务器，请稍后重试。",last);
+    }
+    static void Pause() {
+#if UPDATER_TEST
+        Thread.Sleep(RetryDelay);
+#else
+        Thread.Sleep(1000);
+#endif
+    }
+    static string GetTextOnce(string url) {
         using(var response=(HttpWebResponse)Request(url).GetResponse())
         using(var reader=new StreamReader(response.GetResponseStream(),Utf8)) {
             var sb=new StringBuilder();char[] buffer=new char[8192];int n;
@@ -154,15 +291,73 @@ public static class Updater {
             return;
         }
 #endif
-        using(var response=(HttpWebResponse)Request(url).GetResponse())
-        using(var input=response.GetResponseStream())using(var output=new FileStream(file,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
-            byte[] buffer=new byte[1024*256];int n;
-            while((n=input.Read(buffer,0,buffer.Length))>0) {
-                received+=n;if(received>size)throw new InvalidDataException("下载大小超过发布信息。");
-                output.Write(buffer,0,n);Progress("正在下载新版（"+(received/1048576)+" / "+(size/1048576)+" MB）",(int)(received*55/size));
+        if(size<=0)throw new InvalidDataException("更新包大小无效。");
+        // These mirrors already serve the installer's media dependencies. Metadata
+        // and the expected digest still come from the official GitHub release.
+        string[] sources={url,"https://gh-proxy.org/"+url,"https://ghfast.top/"+url};
+        Exception last=null;
+        using(var output=new FileStream(file,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None)) {
+            for(int attempt=0;attempt<sources.Length*2;attempt++) {
+                string source=sources[attempt%sources.Length];
+                string label=attempt%sources.Length==0?"GitHub":"备用源 "+(attempt%sources.Length);
+                received=output.Length;
+                Progress("正在连接下载（"+label+"，尝试 "+(attempt+1)+"/"+(sources.Length*2)+"）…",(int)(received*55/size));
+                try {
+                    var request=Request(source);request.Accept="application/octet-stream";
+                    if(received>0)request.AddRange(received);
+                    using(var response=(HttpWebResponse)request.GetResponse()) {
+                        if(response.StatusCode==HttpStatusCode.PartialContent) {
+                            string range=response.Headers[HttpResponseHeader.ContentRange]??"";
+                            var match=Regex.Match(range,@"^bytes (\d+)-(\d+)/(\d+)$");
+                            long start,end,total;
+                            if(!match.Success || !Int64.TryParse(match.Groups[1].Value,out start) ||
+                               !Int64.TryParse(match.Groups[2].Value,out end) || !Int64.TryParse(match.Groups[3].Value,out total) ||
+                               start!=received || total!=size || end!=size-1)
+                                throw new InvalidDataException("下载源返回了错误的续传范围。");
+                        } else if(response.StatusCode==HttpStatusCode.OK) {
+                            received=0;output.SetLength(0);
+                        } else throw new IOException("下载源返回了意外状态："+(int)response.StatusCode);
+                        if(response.ContentLength>=0 && response.ContentLength!=size-received)
+                            throw new InvalidDataException("下载源返回的文件大小与官方发布信息不符。");
+                        output.Position=received;
+                        using(var input=response.GetResponseStream()) {
+                            var watch=Stopwatch.StartNew();long started=received;
+                            byte[] buffer=new byte[256*1024];int n;
+                            while((n=input.Read(buffer,0,buffer.Length))>0) {
+                                received+=n;if(received>size)throw new InvalidDataException("下载大小超过发布信息。");
+                                output.Write(buffer,0,n);
+                                Progress("正在下载新版（"+label+"，"+(received/1048576)+" / "+(size/1048576)+" MB）",(int)(received*55/size));
+                                int slowSeconds=20;
+#if UPDATER_TEST
+                                slowSeconds=SlowSeconds;
+#endif
+                                if(watch.Elapsed.TotalSeconds>=slowSeconds) {
+                                    if((received-started)/watch.Elapsed.TotalSeconds<64*1024)
+                                        throw new IOException("下载源速度过慢，切换来源续传。");
+                                    watch.Restart();started=received;
+                                }
+                            }
+                        }
+                    }
+                    if(received!=size)throw new IOException("下载连接中断，准备续传。");
+                    output.Flush();output.Position=0;
+                    string digest;
+                    using(var sha=SHA256.Create())digest=BitConverter.ToString(sha.ComputeHash(output)).Replace("-","");
+                    if(!String.Equals(digest,expected,StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidDataException("下载包校验失败，将换源重新下载。");
+                    return;
+                } catch(WebException e) {
+                    if(e.Response!=null)e.Response.Close();last=e;
+                } catch(InvalidDataException e) {last=e;output.SetLength(0);}
+                  catch(IOException e) {last=e;}
+                // A complete but unverified file must never be resumed at EOF.
+                if(output.Length>=size)output.SetLength(0);
+                if(attempt<sources.Length*2-1) {
+                    Progress("下载连接失败或过慢，正在切换来源续传…",(int)(output.Length*55/size));Pause();
+                }
             }
         }
-        if(received!=size || !String.Equals(Hash(file),expected,StringComparison.OrdinalIgnoreCase))throw new InvalidDataException("新版下载不完整或校验失败，原安装保持不变。");
+        throw new IOException("新版下载失败：已重试 GitHub 和备用下载源。原安装未改动，请稍后重试。",last);
     }
     public static void Extract(string archive,string target,string version) {
         Directory.CreateDirectory(target);string prefix="umv-"+version+"/";
@@ -265,6 +460,8 @@ public static class Updater {
         foreach(string file in Directory.GetFiles(source))File.Copy(file,Path.Combine(destination,Path.GetFileName(file)),false);
         foreach(string dir in Directory.GetDirectories(source))CopyTree(dir,Path.Combine(destination,Path.GetFileName(dir)));
     }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode,SetLastError=true)]
+    static extern bool WritePrivateProfileString(string section,string key,string value,string file);
     static bool Elevated() {
         return new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
     }
@@ -280,7 +477,7 @@ public static class Updater {
         bool machine=Kind(root)=="installer" || (File.Exists(state) && File.ReadAllText(state).Contains("HKLM"));
         Save(Path.Combine(dir,"job.json"),new { root=Full(root),kind=Kind(root),version=Text(ReadInstall(root),"version"),
             manifest_sha256=Hash(Path.Combine(root,"RELEASE-MANIFEST.json")),maintain=!File.Exists(mode)||File.ReadAllText(mode).Trim()=="enabled",
-            broker=true,elevate=machine && !Elevated() });
+            shortcuts=CaptureShortcuts(root),broker=true,elevate=machine && !Elevated() });
         // Keep a temp broker at the caller's privilege level, so the new player
         // is not accidentally restarted as administrator after UAC elevation.
         var start=new ProcessStartInfo(helper,"--broker"){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=dir,WindowStyle=ProcessWindowStyle.Hidden};
@@ -291,7 +488,7 @@ public static class Updater {
         NoLinks(dir);
         var job=Object(File.ReadAllText(Path.Combine(dir,"job.json"),Utf8));string root=Text(job,"root"),kind=Text(job,"kind");
         SafeRoot(root);
-        string mutexName="Local\\UMV.Update."+BitConverter.ToString(SHA256.Create().ComputeHash(Utf8.GetBytes(root.ToUpperInvariant()))).Replace("-","");
+        string mutexName="Local\\UMV.Update."+BitConverter.ToString(SHA256.Create().ComputeHash(Utf8.GetBytes(Path.GetDirectoryName(root).ToUpperInvariant()))).Replace("-","");
         using(var gate=new Mutex(false,mutexName)) {
             bool acquired=false;
             try { try{acquired=gate.WaitOne(0);}catch(AbandonedMutexException){acquired=true;}
@@ -299,6 +496,9 @@ public static class Updater {
                 if(Hash(Path.Combine(root,"RELEASE-MANIFEST.json"))!=Text(job,"manifest_sha256") || Kind(root)!=kind)throw new IOException("安装在检查后发生了变化，请重新检查更新。");
                 Progress("正在检查最新正式版本…",0);var release=Check(root);
                 if(Text(release,"status")!="available"){Progress("当前没有可用更新。",100);return;}
+                string target=UpdateRoot(root,Text(release,"latest_version"));CheckTarget(root,target);
+                if(!job.ContainsKey("shortcuts"))job["shortcuts"]=CaptureShortcuts(root);
+                job["local_record"]=LocalRecord(root);Save(Path.Combine(dir,"job.json"),job);
                 ValidateTree(root);
                 long oldBytes=Directory.GetFiles(root,"*",SearchOption.AllDirectories).Sum(f=>new FileInfo(f).Length);
                 var disk=new DriveInfo(Path.GetPathRoot(dir));
@@ -307,12 +507,12 @@ public static class Updater {
                 string payload=Path.Combine(dir,Text(release,"asset_name"));Download(release,payload);
                 string stage=Path.Combine(dir,"new");
                 if(kind=="portable"){Progress("正在校验新版文件…",58);Extract(payload,stage,Text(release,"latest_version"));}
-                ValidateTree(root);
+                ValidateTree(root);CheckTarget(root,target);
                 Progress("正在关闭 UMV 并保存恢复副本…",62);
                 Script(root,"install-association-guard.ps1",kind=="installer"?"-DisableAllUsers":"-Disable");
                 Script(root,"uninstall-runtime.ps1");
                 string backup=Path.Combine(dir,"previous");CopyTree(root,backup);
-                Save(Path.Combine(dir,"recovery.json"),new {root=root,kind=kind,package=payload,backup=backup,version=Text(release,"latest_version")});
+                Save(Path.Combine(dir,"recovery.json"),new {root=root,target=target,kind=kind,package=payload,backup=backup,version=Text(release,"latest_version")});
                 Progress("正在卸载旧版并还原 Windows 集成…",68);
                 if(kind=="installer") {
                     string uninstall=Path.Combine(root,"unins000.exe");
@@ -327,24 +527,32 @@ public static class Updater {
                     try{DeleteTree(root,root);break;}catch(IOException){if(i==19)throw;Thread.Sleep(250);}
                 }
                 if(Directory.Exists(root))throw new IOException("旧目录仍存在，已停止安装。");
+                CheckTarget(root,target);
                 Progress("正在安装新版…",80);
                 if(kind=="portable") {
-                    CopyTree(stage,root);
-                    if(!Convert.ToBoolean(job["maintain"]))File.WriteAllText(Path.Combine(root,"portable_config/windows/installation-mode.flag"),"disabled",Utf8);
-                    Script(root,"install-shell.ps1");Script(root,"install-media-source.ps1");
-                    if(Convert.ToBoolean(job["maintain"]))Script(root,"install-association-guard.ps1");
+                    CopyTree(stage,target);
+                    if(!Convert.ToBoolean(job["maintain"]))File.WriteAllText(Path.Combine(target,"portable_config/windows/installation-mode.flag"),"disabled",Utf8);
+                    Script(target,"install-shell.ps1");Script(target,"install-media-source.ps1");
+                    if(Convert.ToBoolean(job["maintain"]))Script(target,"install-association-guard.ps1");
                 } else {
-                    string args="/VERYSILENT /SUPPRESSMSGBOXES /SP- /NORESTART /NORESTARTAPPLICATIONS /DIR="+Quote(root)+" /LOG="+Quote(Path.Combine(dir,"install.log"))+" /UMVREUSEMEDIA="+Quote(Path.Combine(backup,"portable_config/windows/ffmpeg"));
+                    string args="/VERYSILENT /SUPPRESSMSGBOXES /SP- /NORESTART /NORESTARTAPPLICATIONS /DIR="+Quote(target)+" /LOG="+Quote(Path.Combine(dir,"install.log"))+" /UMVREUSEMEDIA="+Quote(Path.Combine(backup,"portable_config/windows/ffmpeg"));
                     string ini=Path.Combine(dir,"INSTALLATION.ini");
-                    if(File.Exists(ini))args+=" /LOADINF="+Quote(ini);
+                    if(File.Exists(ini)) {
+                        if(!WritePrivateProfileString("Setup","Dir",target,ini))throw new IOException("无法更新保存的安装位置。");
+                        args+=" /LOADINF="+Quote(ini);
+                    }
                     else args+=" /TASKS="+Quote(Convert.ToBoolean(job["maintain"])?"maintainassociations":"!maintainassociations");
                     int code=Run(payload,args,dir,900000);
                     if(code!=0)throw new IOException("新版安装失败（"+code+"）。可重新运行已下载的安装包："+payload);
                 }
-                if(Text(ReadInstall(root),"version")!=Text(release,"latest_version") || Kind(root)!=kind)throw new IOException("安装结果与目标版本或发行类型不符。");
+                if(Text(ReadInstall(target),"version")!=Text(release,"latest_version") || Kind(target)!=kind)throw new IOException("安装结果与目标版本或发行类型不符。");
+                Save(Path.Combine(dir,"result.json"),new {root=target,version=Text(release,"latest_version"),kind=kind});
+                SaveLocalRecord(job,root,target,release);
                 Progress("更新完成，正在启动 UMV…",100);
-                if(!job.ContainsKey("broker") || !Convert.ToBoolean(job["broker"]))
-                    Process.Start(new ProcessStartInfo(Path.Combine(root,"umv.exe"),"--idle=yes --force-window=yes"){UseShellExecute=true,WorkingDirectory=root});
+                if(!job.ContainsKey("broker") || !Convert.ToBoolean(job["broker"])) {
+                    RetargetShortcuts(root,target,job["shortcuts"] as IEnumerable);
+                    Process.Start(new ProcessStartInfo(Path.Combine(target,"umv.exe"),"--idle=yes --force-window=yes"){UseShellExecute=true,WorkingDirectory=target});
+                }
             } finally {if(acquired)gate.ReleaseMutex();}
         }
     }
@@ -354,7 +562,8 @@ public static class Updater {
         var start=new ProcessStartInfo(Self,"--apply"){UseShellExecute=true,WorkingDirectory=dir};
         if(Convert.ToBoolean(job["elevate"]))start.Verb="runas";
         using(var worker=Process.Start(start)) {worker.WaitForExit();if(worker.ExitCode!=0)return worker.ExitCode;}
-        string root=Text(job,"root");ReadInstall(root);
+        string original=Text(job,"root"),root=CompletedRoot(dir,original);ReadInstall(root);
+        if(job.ContainsKey("shortcuts"))RetargetShortcuts(original,root,job["shortcuts"] as IEnumerable);
         Process.Start(new ProcessStartInfo(Path.Combine(root,"umv.exe"),"--idle=yes --force-window=yes"){UseShellExecute=true,WorkingDirectory=root});
         ScheduleCleanup(dir);return 0;
     }

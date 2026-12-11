@@ -136,6 +136,7 @@ def initialize(target):
 def finish(target, intent, pending, archive):
     subprocess.Popen([str(target / 'umv.exe'), '--idle=yes', '--force-window=yes'], cwd=target)
     release_cleanup.write_json(STATE, intent)
+    release_cleanup.write_json(target / 'LOCAL-DEPLOYMENT.json', {'path': str(STATE)})
     pending.unlink(missing_ok=True)
     print('Deployed and initialized', target)
     release_cleanup.cleanup(archive.parent, intent['version'], STATE)
