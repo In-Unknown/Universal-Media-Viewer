@@ -2,7 +2,10 @@
 from pathlib import Path
 import time
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageGrab
+import ctypes as c
+from ctypes import wintypes as wt
+from window_capture import window,u
 from player_session import Player, ROOT
 
 out = ROOT / 'portable_config/cache/menu-glass-pixels'
@@ -15,13 +18,23 @@ media = out / 'checker.png'
 Image.fromarray(pixels).save(media)
 
 with Player(out / 'player', geometry='1600x900+20+20', isolate_input=True,
-            extra_args=[str(media)]) as p:
+            extra_args=['--ontop=yes',str(media)]) as p:
     p.wait(lambda: p.prop('user-data/viewer/mode') == 'image')
+    p.wait(lambda:p.prop('user-data/viewer/mode')=='image')
+    hwnd=p.wait(lambda:window(p.proc.pid));time.sleep(.4)
+    u.WindowFromPoint.argtypes=[wt.POINT];u.WindowFromPoint.restype=wt.HWND
     def shot(name):
-        path = out / name
-        p.cmd('screenshot-to-file', str(path), 'window')
-        p.wait(path.exists)
-        return np.asarray(Image.open(path).convert('RGB'), dtype=np.int16)
+        origin=wt.POINT();u.ClientToScreen(hwnd,c.byref(origin))
+        d=p.prop('osd-dimensions');w,h=d['w'],d['h']
+        assert origin.x>=0 and origin.y>=0
+        for px,py in [(64,64),(w-65,64),(64,h-65),(w-65,h-65),(w//2,h//2)]:
+            target=u.WindowFromPoint(wt.POINT(origin.x+px,origin.y+py));pid=wt.DWORD();u.GetWindowThreadProcessId(target,c.byref(pid))
+            assert pid.value==p.proc.pid,'Synthetic window is obscured; refuse desktop capture'
+        image=ImageGrab.grab(bbox=(origin.x,origin.y,origin.x+w,origin.y+h),include_layered_windows=True).convert('RGB')
+        # Exclude the transparent outer corners of our synthetic test window.
+        for x,y in [(0,0),(w-64,0),(0,h-64),(w-64,h-64)]:image.paste((0,0,0),(x,y,x+64,y+64))
+        image.save(out/name)
+        return np.asarray(image,dtype=np.int16)
     before = shot('before.png')
     p.cmd('mouse', 100, 100)
     p.cmd('script-message-to', 'viewer_menu', 'toggle')
@@ -35,7 +48,10 @@ with Player(out / 'player', geometry='1600x900+20+20', isolate_input=True,
     panels = p.prop('user-data/viewer/context-menu-layout')['panels']
     after = shot('after.png')
     assert before.shape == after.shape
-    assert float(p.prop('glsl-shader-opts')['viewer-menu-glass/panel_count']) == 2
+    if p.prop('user-data/viewer/context-menu-layout').get('backdrop')=='popup':
+        assert float((p.prop('glsl-shader-opts') or {}).get('viewer-menu-glass/enabled',0))==0
+    else:
+        assert float(p.prop('glsl-shader-opts')['viewer-menu-glass/panel_count']) == 2
     for panel in panels:
         left = int(panel['x'] + panel['w'] * .78)
         right = int(panel['x'] + panel['w'] * .88)
@@ -49,7 +65,7 @@ with Player(out / 'player', geometry='1600x900+20+20', isolate_input=True,
         assert blurred_edges < original_edges * .45, (original_edges, blurred_edges)
         print('PASS panel blur', round(float(blurred_edges / original_edges), 3), flush=True)
     child = panels[1]
-    x0 = int(child['x'] + child['w'] + 35)
+    x0 = int(child['x'] + child['w'] + 24*child['s'] + 8)
     x1 = min(after.shape[1], x0 + 25)
     y0 = int(child['y'] + child['h'] * .3)
     y1 = int(child['y'] + child['h'] * .7)

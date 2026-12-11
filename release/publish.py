@@ -64,9 +64,19 @@ def next_icon(indices, current):
     return indices[(indices.index(current) + 1) % len(indices)]
 
 
-def begin(kind, message):
+def choose_version(base, kind=None, explicit=None):
+    if explicit is None:
+        return next_version(base, kind)
+    if kind is not None:
+        raise ValueError("Choose a release type or an explicit version, not both")
+    if version_key(explicit) <= version_key(base):
+        raise ValueError("Explicit release version must be newer than the current version")
+    return explicit
+
+
+def begin(kind, message, explicit=None, deploy=True):
     base = VERSION.read_text().strip()
-    target = next_version(base, kind)
+    target = choose_version(base, kind, explicit)
     git("fetch", "--tags", "origin", "main")
     git("merge-base", "--is-ancestor", "FETCH_HEAD", "HEAD")
     if git("tag", "--list", "v" + target) or not git("tag", "--list", "v" + base):
@@ -82,10 +92,10 @@ def begin(kind, message):
         raise RuntimeError("release/VERSION differs from the latest version tag")
     stable = max(entry for entry in versions if entry[0][-1] == len(STAGES))[1]
     icon = read_json(ICONS / "current.json")["index"]
-    if kind == "major":
+    if version_key(target)[0] > version_key(base)[0]:
         indices = sorted(int(p.stem) for p in ICONS.glob("*.svg") if p.stem.isdecimal())
         icon = next_icon(indices, icon)
-    state = dict(stable=stable, base=base, version=target, kind=kind, message=message, icon=icon,
+    state = dict(stable=stable, base=base, version=target, kind=kind or "explicit", deploy=deploy, message=message, icon=icon,
                  parent=git("rev-parse", "HEAD"), repo=build.repository())
     cleanup.write_json(PENDING, state)
     return state
@@ -94,7 +104,7 @@ def begin(kind, message):
 def prepare_commit(s):
     head = git("rev-parse", "HEAD")
     if head == s["parent"]:
-        if s["kind"] == "major":
+        if version_key(s["version"])[0] > version_key(s["base"])[0]:
             build_app_icon.build(s["icon"], False, icon_only=True)
         if version_key(s["version"])[-1] == len(STAGES):
             # Keep the README downloads on the last stable version during previews.
@@ -160,11 +170,12 @@ def publish(s):
     if "verified" not in s:
         print(f"{tag} · {commit[:10]} · icon {s['icon']:02d}", flush=True)
         paths, hashes = artifacts(s, commit, output)
-        if not deployed(version, commit, hashes[paths[0].name]):
-            subprocess.run([sys.executable, str(ROOT / "release/deploy_local.py"), "--version", version,
-                            "--existing-package", "--output", str(output)], cwd=ROOT, check=True)
-        if not deployed(version, commit, hashes[paths[0].name]):
-            raise RuntimeError("Local deployment verification failed")
+        if s.get("deploy", True):
+            if not deployed(version, commit, hashes[paths[0].name]):
+                subprocess.run([sys.executable, str(ROOT / "release/deploy_local.py"), "--version", version,
+                                "--existing-package", "--output", str(output)], cwd=ROOT, check=True)
+            if not deployed(version, commit, hashes[paths[0].name]):
+                raise RuntimeError("Local deployment verification failed")
         # Atomic, fast-forward only. A competing publication cannot move either ref.
         git("push", "--atomic", "origin", commit + ":refs/heads/main", commit + ":refs/tags/" + tag)
         git("fetch", "origin", "tag", tag)
@@ -177,6 +188,12 @@ def publish(s):
         s["verified"] = hashes
         cleanup.write_json(PENDING, s)
     hashes = s["verified"]
+    if not s.get("deploy", True):
+        # A publish-only run retains its verified downloads for later use.
+        # Resume follows the saved choice rather than the CLI defaults.
+        PENDING.unlink()
+        print(f"Published https://github.com/{s['repo']}/releases/tag/{tag} · local installation unchanged · {output}")
+        return
     if not deployed(version, commit, hashes[cleanup.filenames(version)[0]]):
         raise RuntimeError("Deployment changed before cleanup")
     # Recreate the verified receipt if interrupted during removal of the four files.
@@ -197,13 +214,17 @@ def main():
     parser.add_argument("kind", choices=BUMPS + STAGES + ("stable",), nargs="?")
     parser.add_argument("-m", "--message", help="Conventional Commit message; also used for release notes")
     parser.add_argument("--resume", action="store_true", help="Continue the saved release")
+    parser.add_argument("--version", help="Publish an explicit newer version, e.g. 0.3.7")
+    parser.add_argument("--no-deploy", action="store_true", help="Publish packages without replacing the local installation")
     args = parser.parse_args()
     if args.message:
         args.message = "\n".join(args.message.splitlines()).strip()
-    if args.resume and (args.kind or args.message):
-        parser.error("--resume takes no version or message")
-    if not args.resume and (not args.kind or not args.message or not args.message.strip()):
-        parser.error("Choose a release type and -m, or use --resume")
+    if args.resume and (args.kind or args.message or args.version or args.no_deploy):
+        parser.error("--resume uses the saved version, message and deployment choice")
+    if args.kind and args.version:
+        parser.error("Choose a release type or --version, not both")
+    if not args.resume and (not (args.kind or args.version) or not args.message or not args.message.strip()):
+        parser.error("Choose a release type or --version with -m, or use --resume")
     if git("branch", "--show-current") != "main":
         parser.error("Run the release from main")
     build.DIST.mkdir(parents=True, exist_ok=True)
@@ -212,12 +233,14 @@ def main():
         msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         if PENDING.exists():
             state = read_json(PENDING)
-            if not args.resume and (args.kind, args.message.strip()) != (state["kind"], state["message"]):
+            if not args.resume and ((args.kind or "explicit", args.message.strip(), not args.no_deploy) !=
+                                    (state["kind"], state["message"], state.get("deploy", True)) or
+                                    (args.version and args.version != state["version"])):
                 parser.error("Another release is pending; use --resume")
         elif args.resume:
             parser.error("There is no pending release")
         else:
-            state = begin(args.kind, args.message.strip())
+            state = begin(args.kind, args.message.strip(), explicit=args.version, deploy=not args.no_deploy)
         publish(state)
 
 

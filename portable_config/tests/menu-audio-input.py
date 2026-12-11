@@ -69,6 +69,12 @@ try:
             return next(b for b in audio()['buttons'] if b['name'] in ('play','pause'))
         for name,ax,ay,tx,ty in [('cover',cx-50,cy-50,cx+20,cy),('seek',cx-50,bar-55,cx+20,bar),
                                  ('overhang',a['width']-40,95,a['width']+14,125)]:
+            if name=='seek':
+                # Read current geometry: audio can finish its initial fit after
+                # the cover interaction, making the initial footer point stale.
+                current=audio();bar=current['content_bottom']
+                tx=current['width']*.5;ty=bar;ax=tx-50;ay=bar-55
+                root.x=root.y=0;u.ClientToScreen(hwnd,c.byref(root));left,top=root.x,root.y
             baseline=patch(left+tx,top+ty) if name!='overhang' else None
             click(left+ax,top+ay,hwnd,right=True)
             panel=p.wait(menu)[0]

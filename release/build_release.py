@@ -44,9 +44,10 @@ def tracked_paths() -> set[PurePosixPath]:
     paths.difference_update(PurePosixPath(os.fsdecode(item)) for item in deleted.split(b"\0") if item)
     # Include the release recipe in a local build before its first commit.
     paths.update(PurePosixPath("release") / name for name in
-                 ("build_release.py", "installer.iss", "README.md", "languages/ChineseSimplified.isl"))
+                 ("build_release.py", "run_dev.py", "installer.iss", "README.md", "languages/ChineseSimplified.isl"))
     paths.update(PurePosixPath(name) for name in (
         "native/updater/Updater.cs", "native/updater/build.py", "native/updater/test_updater.py",
+        "native/menu/build.py", "portable_config/tests/menu-frame-sync.py",
         "portable_config/scripts/viewer-update.lua", "portable_config/windows/uninstall-portable.ps1",
         "portable_config/icons/update-download.svg", "portable_config/script-modules/viewer-update-icon.lua"))
     return paths
@@ -338,6 +339,28 @@ def api(method: str, url: str, token: str, data: bytes | None = None, content_ty
     raise AssertionError("unreachable")
 
 
+class UploadProgress:
+    """Report bytes handed to the HTTPS uploader without buffering the package."""
+    def __init__(self, stream, path):
+        self.stream = stream
+        self.name = path.name
+        self.size = path.stat().st_size
+        self.sent = 0
+        self.last_report = time.monotonic()
+        self.complete_reported = False
+
+    def read(self, size=-1):
+        data = self.stream.read(size)
+        self.sent += len(data)
+        now = time.monotonic()
+        complete = self.sent == self.size
+        if (now - self.last_report >= 10 or complete) and not self.complete_reported:
+            print(f"Uploading {self.name}: {self.sent / 1048576:.1f}/{self.size / 1048576:.1f} MiB", flush=True)
+            self.last_report = now
+            self.complete_reported = complete
+        return data
+
+
 def upload_asset(url: str, token: str, path: Path) -> None:
     target = urllib.parse.urlsplit(url)
     if target.scheme != "https" or target.hostname != "uploads.github.com":
@@ -345,7 +368,7 @@ def upload_asset(url: str, token: str, path: Path) -> None:
     for attempt in range(3):
         try:
             with path.open("rb") as stream:
-                request = urllib.request.Request(url, data=stream, method="POST", headers={
+                request = urllib.request.Request(url, data=UploadProgress(stream, path), method="POST", headers={
                     "Authorization": "Bearer " + token,
                     "Accept": "application/vnd.github+json",
                     "X-GitHub-Api-Version": "2022-11-28",

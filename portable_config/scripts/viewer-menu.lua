@@ -8,11 +8,17 @@ void *menu_window_create(VIEW_HWND owner);
 void menu_window_destroy(void *);
 void menu_window_hide(void *);
 int menu_window_present(void *,int,int,int,int,double,double,const char *);
+int menu_window_stage(void *,int,int,int,int,double,double,const char *);
+int menu_window_commit(void *);
+int menu_window_stage_glass(void *,int,int,int,int,double,double,const char *,int,const double *);
 int menu_window_input(void *,int *,int *);
 int menu_window_bounds(VIEW_HWND, VIEW_RECT *,VIEW_POINT *,VIEW_POINT *);
 ]]
 local dll='script-modules/viewer-menu-raster.dll'
-local backend=ffi.load(assert(mp.find_config_file(dll) or mp.find_config_file('../build/runtime/portable_config/'..dll)))
+local override=os.getenv('UMV_DEV_MODE')=='1' and os.getenv('UMV_MENU_DLL')
+local backend=ffi.load(override or assert(mp.find_config_file(dll) or mp.find_config_file('../build/runtime/portable_config/'..dll)))
+local staged=pcall(function() return backend.menu_window_stage end)
+local native_glass=pcall(function() return backend.menu_window_stage_glass end)
 local window, input_timer
 local work=ffi.new('VIEW_RECT[1]')
 local client=ffi.new('VIEW_POINT[1]')
@@ -54,8 +60,8 @@ local function panel(items,parent)
     end)
     return p
 end
-draw=function()
-    if not open then return end
+draw=function(prepare_only)
+    if not open and not prepare_only then return end
     local d=mp.get_property_native('osd-dimensions');if not viewport.valid(d) or mp.get_property_native('window-minimized',false) then close();return end
     local s=math.max(1,math.min(4,mp.get_property_number('display-hidpi-scale',1)))
     local a=assdraw.ass_new()
@@ -66,7 +72,8 @@ draw=function()
     for depth,p in ipairs(panels) do
         local items,selected,scrolling=p.items,p.selected,p.scroll
         local row,pad,head=34*s,8*s,0
-        local w=math.min(276*s,math.max(1,(math.min(d.w,right-left)-16*s)/math.max(2,#panels)))
+        -- This is a desktop popup: reserve column space from the monitor, not the owner window.
+        local w=math.min(276*s,math.max(1,((right-left)-16*s)/math.max(2,#panels)))
         local count=math.max(1,math.min(#items,math.floor((math.min(d.h,bottom-top)-32*s-2*pad)/row)))
         scrolling:limit(0,math.max(0,#items-count));local offset=scrolling.value
         local h=count*row+pad*2
@@ -92,7 +99,6 @@ draw=function()
     local margin=math.ceil(24*s)
     x0=math.floor(x0)-margin; y0=math.floor(y0)-margin
     local width,height=math.ceil(x1)-x0+margin,math.ceil(y1)-y0+margin
-    glass.show(layouts,d)
     for depth,l in ipairs(layouts) do
         l.items={}
         l.x=l.x-x0; l.y=l.y-y0
@@ -109,12 +115,37 @@ draw=function()
         local high=mp.get_property_number('video-target-params/max-luma',0)
         if low>0 and high>low then black=low/high end
     end
-    if backend.menu_window_present(window,x0+client[0].x,y0+client[0].y,width,height,gamma,black,a.text)==0 then
-        mp.msg.error('菜单窗口绘制失败');close();return
+    if native_glass then
+        local count=math.min(#layouts,8)
+        local geometry=ffi.new('double[?]',count*6)
+        for i=1,count do
+            local l=layouts[i];local at=(i-1)*6
+            geometry[at]=l.x-x0;geometry[at+1]=l.y-y0;geometry[at+2]=l.w;geometry[at+3]=l.h
+            geometry[at+4]=9*l.s;geometry[at+5]=3*l.s
+        end
+        if backend.menu_window_stage_glass(window,x0+client[0].x,y0+client[0].y,width,height,gamma,black,a.text,count,geometry)==0 then
+            mp.msg.error('菜单背景预绘制失败');if not prepare_only then close() end;return
+        end
+        if prepare_only then return end
+        if backend.menu_window_commit(window)==0 then mp.msg.error('菜单背景提交失败');close();return end
+    elseif staged then
+        if backend.menu_window_stage(window,x0+client[0].x,y0+client[0].y,width,height,gamma,black,a.text)==0 then
+            mp.msg.error('菜单窗口预绘制失败');if not prepare_only then close() end;return
+        end
+        if prepare_only then return end
+        glass.show(layouts,d)
+        if backend.menu_window_commit(window)==0 then mp.msg.error('菜单窗口提交失败');close();return end
+    else
+        if prepare_only then return end
+        glass.show(layouts,d)
+        if backend.menu_window_present(window,x0+client[0].x,y0+client[0].y,width,height,gamma,black,a.text)==0 then
+            mp.msg.error('菜单窗口绘制失败');close();return
+        end
     end
     local result={}
     for k,v in pairs(layouts[1]) do result[k]=v end
     result.panels=layouts
+    result.backdrop=native_glass and 'popup' or 'shader'
     mp.set_property_native('user-data/viewer/context-menu-layout',result)
 end
 local function bind(key,name,fn,options)
@@ -229,7 +260,7 @@ mp.add_key_binding('MBTN_RIGHT','context-menu',show)
 mp.add_key_binding('MENU','context-menu-key',show)
 mp.register_script_message('toggle',show);mp.register_script_message('close',close)
 mp.observe_property('mouse-pos','native',function(_,p) hover(p) end)
-for _,prop in ipairs({'osd-dimensions','display-hidpi-scale','window-minimized','video-out-params/rotate','keepaspect','video-margin-ratio-top','video-margin-ratio-bottom','video-margin-ratio-left','video-margin-ratio-right'}) do mp.observe_property(prop,'native',draw) end
+for _,prop in ipairs({'osd-dimensions','display-hidpi-scale','window-minimized','video-out-params/rotate','keepaspect','video-margin-ratio-top','video-margin-ratio-bottom','video-margin-ratio-left','video-margin-ratio-right'}) do mp.observe_property(prop,'native',function() draw() end) end
 local had_focus=mp.get_property_native('focused',false)
 mp.observe_property('focused','bool',function(_,focused)
     if open and had_focus and focused==false then close() end
@@ -241,3 +272,22 @@ mp.register_event('shutdown',function()
     if open then close() end
     if window then backend.menu_window_destroy(window);window=nil end
 end)
+
+-- Prepare the expensive first font raster before a right click. The native
+-- backdrop and foreground are committed together; shaders are a legacy fallback.
+local warm_timer
+local function warm()
+    if open or not staged or not prepare() then return end
+    local d=mp.get_property_native('osd-dimensions')
+    if not viewport.valid(d) or not mp.get_property_native('vo-configured',false) then return end
+    if not native_glass then glass.prepare() end
+    panels={panel(root())};active=1;origin={x=0,y=0}
+    draw(true)
+    trim(0)
+end
+local function schedule_warm()
+    kill(warm_timer)
+    warm_timer=mp.add_timeout(.1,function() warm_timer=nil;warm() end)
+end
+mp.register_event('file-loaded',schedule_warm)
+mp.observe_property('vo-configured','bool',function(_,ready) if ready then schedule_warm() end end)

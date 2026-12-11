@@ -1,3 +1,23 @@
+-- Development windows render update controls without touching an installation.
+if os.getenv('UMV_DEV_MODE')=='1' then
+    mp.set_property_native('user-data/viewer/development',true)
+    local function preview()
+        mp.set_property_native('user-data/viewer/update',{
+            status=os.getenv('UMV_DEV_UPDATE_PREVIEW')=='1' and 'available' or 'development',
+            current_version='开发版',latest_version='开发预览',package_kind='development',download_url='',development=true})
+    end
+    mp.register_script_message('check',function()
+        preview()
+        mp.commandv('script-message-to','viewer_feedback','toast','开发预览：不检查发行版本')
+    end)
+    mp.register_script_message('install',function()
+        mp.set_property_native('user-data/viewer/dev-update-clicked',true)
+        mp.commandv('script-message-to','viewer_feedback','toast','开发预览：更新按钮已触发')
+    end)
+    mp.add_timeout(.2,preview)
+    return
+end
+
 -- Query the independent updater asynchronously; it never runs on the playback thread.
 local utils=require 'mp.utils'
 local config=mp.find_config_file('mpv.conf')

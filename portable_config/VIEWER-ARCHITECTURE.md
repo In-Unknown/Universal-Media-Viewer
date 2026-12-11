@@ -60,11 +60,18 @@ test-audio-handoff.py plus check-audio-handoff.ps1 deliberately hold preloading 
 
 test-audio-drawers.py checks actual quality facts, panel independence, left drawer, context-menu arm order, rolling/pause/seek spectrum, cached drawing without full-scene repaint, switch-time selected tracks, and video restoration. The chirp fixture verifies different time windows; a separate 12-frame switching capture found no cover-colored background samples. Rolling spectrum uploads measured about 28/s with no overlay removals.
 
-The context menu draws its original ASS foreground into one owned layered window
-across the player boundary. The player shader supplies the video backdrop blur.
-Album art and playback controls continue to render underneath. The popup is
-created on first use, on a thread that pumps Windows messages even while hidden.
-The Lua timer consumes input already dispatched by this thread.
+The context menu uses one owned layered window across the player boundary.
+The native menu helper captures only the owner client, applies the same separable
+7x7 Gaussian with the panel's rounded mask, and composites the original ASS
+foreground into the same BGRA image before UpdateLayeredWindow. The main player
+is never separately blurred, so open/move/hide cannot expose an orphan blur
+rectangle. Backdrop capture refreshes while visible and stops on hide; masks,
+foreground, buffers and escaped strings are cached. A hover-only foreground
+change reuses the latest backdrop. Fonts are prerendered while the popup is hidden.
+Album art and playback controls continue underneath. The Lua timer consumes
+input dispatched by the popup's window thread. Older helper DLLs retain the
+shader fallback; the source development launcher selects the matching isolated
+menu helper from build/menu-development.json.
 
 Run menu-audio-input.py on a Windows desktop to exercise real mouse input. It
 checks the popup HWND and presented pixels above synthetic album art and the
@@ -259,7 +266,7 @@ Image zoom does not rebuild static chrome. Window dimensions/DPI and explicit dr
 
 The blue local path in the image drawer uses clipped text-run hit areas; a click selects the file in Explorer, while dragging still selects text. Hover uses Windows `IDC_HAND`, respecting the system pointer theme. Grab/grabbing pointers remain editable SVGs; `cursors/build-cursors.cjs` (Node + sharp) renders seven DPI sizes directly from the vectors into CUR files with matching palm hotspots.
 
-`viewer-menu.lua` computes every visible panel rectangle once in OSD viewport coordinates. `viewer-menu-glass.lua` consumes that complete layout and converts it to OUTPUT shader uniforms using the same viewport and video margins; the rounded blur covers the root and its submenus. The shader source is stable and compiled once; dynamic uniforms move the rectangles atomically without rewriting cached GLSL files. The module preserves unrelated shader options and restores interpolation when the menu closes. `tests/menu-glass.lua` checks repositioning and submenu geometry; `tests/menu-relocation.py` checks real menu movement. Other video outputs retain the translucent ASS surface without localized blur.
+`viewer-menu.lua` computes all visible rectangles once and passes that same geometry to the native backdrop compositor and ASS foreground. Native popup composition is the default for current helpers; `viewer-menu-glass.lua` remains a compatibility fallback for older DLLs. Do not split the visible backdrop and foreground into independent surface updates or add a fixed-delay timer to conceal the race. `tests/menu-frame-sync.py` records actual composed synthetic strips during opening, relocation and closing; `--video` tests moving media and `--legacy` records the old backend. `tests/menu-cascade.py`, `tests/menu-glass-pixels.py` and `tests/menu-audio-input.py` cover input, scroll limits, rounded blur regions, overhang and playback controls.
 
 Media switching and content validation: cover-worker must identify actual streams before invoking generic Shell thumbnail providers; extension labels never authorize a cover or determine its decoded kind. Successful covers carry a versioned `.validated` marker; older entries are revalidated. `media-shell-v12.dll` checks that marker before serving either icon or thumbnail. Until validation succeeds, its icon handler yields to Windows rather than publishing an extension-based UMV placeholder. Content keys include the first 4096 source bytes so a same-size, same-timestamp change in the header does not reuse an old cover. `viewer-taskbar-group-v3.dll` preserves taskbar identity. A window adopts its first decoded media category as its taskbar group and retains it across subsequent files (including category changes); captions and content icons update without replacing AppID or temporarily reinstalling a fallback. Explorer may cache a combined group caption; do not change AppID to force that caption to refresh. `tests/content-identity.py` checks TypeScript, PNG and MPEG-TS sharing the `.ts` extension, and `windows/test-media-icon.cpp` calls the actual COM icon and thumbnail interfaces for those three contents. Video zoom controls use `no-osd` for buttons, slider dragging and reset, so no `video-zoom:` message overlays the title.
 
@@ -276,8 +283,8 @@ Media switching and content validation: cover-worker must identify actual stream
   隔离 AppId 的完整测试检查每一阶段的实际结果；日志里的“无需重启”不能
   单独代替 Explorer 进程恢复的断言。
 - 原生窗口线程拥有最大化的工作区客户矩形；Lua、UI 和菜单只提交目标。
-  菜单把全部可见面板作为同一布局传给一个着色器，不维护另一个独立遮罩
-  或延迟计算的边界。`tests/menu-cascade.py` 检查真实子菜单的面板数量，
+  菜单把全部可见面板作为同一布局交给原生背景合成与前景绘制，最终作为
+  同一张窗口图像提交；不在主画面上单独启停模糊遮罩。`tests/menu-cascade.py` 检查真实子菜单的面板数量，
   `tests/menu-glass-pixels.py` 用合成棋盘检查主／子菜单区域的变化以及
   子菜单外没有错位的模糊区域。
 - Shell 提供器只消费完整验证缓存；解码器和 ffprobe 在隔离工作进程中
@@ -654,8 +661,9 @@ an expanded parent closes its child; pointer departure and re-entry preserve the
 current expanded state. A leaf action
 closes the whole chain before execution. Right/Enter enter a submenu, Left returns,
 and Escape closes the chain. Each panel owns its smooth scrolling, clipping and
-overflow shadows. Layout fits the chain inside the client area, opening left
-when the right edge lacks space; submenu surfaces are opaque charcoal over the
+overflow shadows. Panel width is based on the monitor work area, not the player width. A narrow
+player must not compress menu labels or hints. The chain fits the monitor work
+area, opening left when the right edge lacks space; submenu surfaces are opaque charcoal over the
 parent's existing glass implementation. `tests/menu-cascade.py` checks the real
 player's pointer state transitions, leaf execution, keyboard and scroll behavior
 using synthetic media. OS-level visual comparisons across all DPI settings remain

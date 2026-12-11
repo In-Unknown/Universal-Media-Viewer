@@ -1,0 +1,13 @@
+---
+description: UMV UI 先运行源码开发版，确认后再构建部署
+alwaysApply: true
+---
+
+# 开发预览优先
+
+- Lua、SVG、UI 布局、字体样式和配置修改先用 `python release/run_dev.py` 运行源码，修改后重启开发窗口即可。
+- 复用 `build/runtime/umv.exe`；仅在修改原生源码或缺少二进制时编译相应组件。
+- 只做与改动相关的开发验证，不为每次 UI 微调调用完整打包、发布回归或部署。
+- 用户确认效果并要求部署、生成发行包或发布后，再走统一发布入口。
+- 开发预览不注册文件关联，不执行真实自更新，不修改本机已安装版本。
+- 更新按钮预览使用 `python release/run_dev.py --preview-update`。

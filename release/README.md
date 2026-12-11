@@ -18,9 +18,17 @@ python release/publish.py patch -m "fix(cleanup): 避免定期清理抢占窗口
 
 命令把当前未忽略的改动与版本号、README 下载链接、图标一起提交。提交信息也用于 Release 说明。同一套构建先部署到本机，再推送主线和标签，验证 GitHub 上的四个附件后发表正式 Release。远端附件和本机便携包的 SHA-256 均匹配才清理本次发布目录。中断后运行 `python release/publish.py --resume`，复用原版本、提交和已验证的同名附件。进度保存在忽略跟踪的 `release/dist/`。
 
+只发布包、不替换本机安装时使用 `--no-deploy`。需要指定版本（例如从预览版直接发布后续正式版）时使用 `--version`：
+
+```powershell
+python release/publish.py --version 0.3.7 --no-deploy -m "fix(menu): 修复右键菜单同步与窄窗口布局"
+```
+
+此模式保留当前本机安装及新版本下载包。中断后仍使用 `--resume`，继续沿用原先保存的部署选择。
+
 发布入口先从 `src/core/` 增量编译核心，源码或产物改变时重新验证，再从 `build/runtime/` 打包。其他原生辅助组件的改动仍需运行各自构建脚本。`--existing-package` 只用于部署已构建且校验通过的包。
 
-程序图标由 `release/assets/app-icons/current.json` 记录。首次从 0.x 升到 1.0.0 时会从 01 换到 02，之后每次 major 按编号选下一份 SVG，末尾回到 01。安装向导、快捷方式和程序 EXE 使用同一个图标。单独部署开发版可运行 `python release/deploy_local.py`，默认版本取自 `release/VERSION`。
+程序图标由 `release/assets/app-icons/current.json` 记录。首次从 0.x 升到 1.0.0 时会从 01 换到 02，之后每次 major 按编号选下一份 SVG，末尾回到 01。安装向导、快捷方式和程序 EXE 使用同一个图标。日常 UI 开发使用 `python release/run_dev.py`。确认后需要更新本机安装版时，再运行 `python release/deploy_local.py`，默认版本取自 `release/VERSION`。
 
 `build_release.py` 从当前工作树生成三个互不混淆的文件：
 
@@ -73,6 +81,19 @@ python release/build_release.py --version 1.0.0 --upload
 ## 源码边界
 
 Git 历史仍包含早期提交的运行时二进制。`.gitattributes` 为 Git 归档排除了已编译文件和本地需求记录；发布页应使用本脚本生成并校验的 `*-source.zip` 作为**源码包**，不要依赖托管平台自动生成的压缩包是否遵守归档属性。源码包保留构建脚本与锁定版本记录，但完整重建还依赖文档列出的上游工具链和第三方发行文件；`native/mpv/BUILD.md` 说明播放器核心的构建与验证步骤。不能把它宣称为完整离线可重建源码。
+
+## UI 开发预览
+
+```powershell
+python release/run_dev.py
+python release/run_dev.py --preview-update "合成样例.png"
+```
+
+开发入口复用 `build/runtime/umv.exe`，直接加载源码目录中的 Lua、SVG 和配置；编辑后关闭并重新启动开发窗口即可生效，不需要编译、打包或部署。更新按钮预览只显示控件和点击反馈，不下载安装新版。开发窗口不启动文件关联维护；本机已安装版本继续保持原样。
+
+如果修改了 C/C++ 或其他原生辅助程序，先单独编译对应组件。菜单组件使用 `python native/menu/build.py`；它按源码摘要生成独立 DLL，开发入口自动选用，不覆盖其他窗口已经加载的 DLL。核心编译输出可通过 `--executable build/native/core-scene-build-runtime/mpv.exe` 运行。首次使用且没有核心二进制时才需要先构建一次。原生核心修改后的验收仍应覆盖受影响功能。
+
+UI 调整先做开发预览和必要回归，用户确认效果并要求部署或发布后，再执行完整发布流程。
 
 ## 核心直接开发
 

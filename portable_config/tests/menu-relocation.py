@@ -23,14 +23,17 @@ with Player(out) as p:
                 if p.prop('user-data/viewer/context-menu-open') and abs(menu.get('x',-100)-expected)<1:break
             else:raise AssertionError('Right click did not open at requested point')
             opts=p.prop('glsl-shader-opts')
-            assert float(opts['viewer-menu-glass/enabled'])==1
-            assert sum('viewer-menu-glass.glsl' in s for s in p.prop('glsl-shaders'))==1
+            if menu.get('backdrop')=='popup':
+                assert float((opts or {}).get('viewer-menu-glass/enabled',0))==0
+            else:
+                assert float(opts['viewer-menu-glass/enabled'])==1
+                assert sum('viewer-menu-glass.glsl' in s for s in p.prop('glsl-shaders'))==1
             layouts.append(menu)
         p.cmd('screenshot-to-file',str(out/f'{mode}-relocated.png'),'window')
         # The shader has one active geometry transaction, not a set of old rectangles.
         assert layouts[0]['x']!=layouts[-1]['x']
         p.cmd('keypress','ESC');p.wait(lambda:p.prop('user-data/viewer/context-menu-open')==False)
-        assert float(p.prop('glsl-shader-opts')['viewer-menu-glass/enabled'])==0
-        reports.append({'mode':mode,'positions':[m['x'] for m in layouts],'single_shader':True,'hide_uniform':0})
+        assert float((p.prop('glsl-shader-opts') or {}).get('viewer-menu-glass/enabled',0))==0
+        reports.append({'mode':mode,'positions':[m['x'] for m in layouts],'backdrop':layouts[-1].get('backdrop','shader'),'hide_uniform':0})
 (out/'report.json').write_text(json.dumps(reports,indent=2),encoding='utf-8')
 print(json.dumps(reports,indent=2))

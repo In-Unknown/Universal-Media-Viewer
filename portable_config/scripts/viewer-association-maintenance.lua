@@ -1,3 +1,5 @@
+-- Source previews must not register or maintain Windows associations.
+if os.getenv('UMV_DEV_MODE')=='1' then return end
 -- Start association maintenance off the playback path for both portable and installed builds.
 local guard=mp.find_config_file('windows/media-association-guard.exe')
 if not guard then return end

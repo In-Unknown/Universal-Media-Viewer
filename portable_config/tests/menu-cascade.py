@@ -10,6 +10,10 @@ with Player(out/'player',geometry='1100x800+20+20',isolate_input=True,extra_args
  p.wait(lambda:p.prop('user-data/viewer/mode')=='image')
  def state():return p.prop('user-data/viewer/context-menu-layout') or {}
  def panels():return state().get('panels',[])
+ def backdrop_count(count):
+  if state().get('backdrop')=='popup':
+   return len(panels())==count and float((p.prop('glsl-shader-opts') or {}).get('viewer-menu-glass/enabled',0))==0
+  return float((p.prop('glsl-shader-opts') or {}).get('viewer-menu-glass/panel_count',0))==count
  def mouse(x,y):p.cmd('mouse',int(x),int(y));time.sleep(.04)
  def click():p.cmd('keydown','MBTN_LEFT');p.cmd('keyup','MBTN_LEFT');time.sleep(.08)
  def show():
@@ -20,10 +24,10 @@ with Player(out/'player',geometry='1100x800+20+20',isolate_input=True,extra_args
  x,y=show();mouse(x,y);time.sleep(.7)
  assert len(panels())==1, 'Hover must not expand a submenu'
  click();assert len(panels())==2
- p.wait(lambda:float((p.prop('glsl-shader-opts') or {}).get('viewer-menu-glass/panel_count',0))==2)
+ p.wait(lambda:backdrop_count(2))
  assert panels()[1]['x']>=panels()[0]['x']+panels()[0]['w'], 'Submenu overlaps parent'
  click();assert len(panels())==1
- p.wait(lambda:float((p.prop('glsl-shader-opts') or {}).get('viewer-menu-glass/panel_count',0))==1)
+ p.wait(lambda:backdrop_count(1))
  time.sleep(.45);mouse(x+2,y);time.sleep(.4);assert len(panels())==1
  print('PASS hover never opens; click opens and closes',flush=True)
  p.cmd('script-message-to','viewer_menu','close')

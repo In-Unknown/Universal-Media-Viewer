@@ -6,7 +6,7 @@ body:
     id: environment
     attributes:
       label: 版本与环境
-      placeholder: 例如 UMV v0.3.5 便携版，Windows 10 22H2 x64
+      placeholder: 例如 UMV v0.3.7 便携版，Windows 10 22H2 x64
     validations:
       required: true
   - type: textarea

@@ -2,7 +2,7 @@
 
 通用媒体视听器（UMV）是一款免费开源、无广告的 Windows 看图软件，也能播放视频和音乐。在资源管理器里双击一份 Photoshop 合成稿、一张 EXR 渲染图、一段录屏或一首歌，都可以用它打开。文件关联覆盖 **192 个扩展名**。
 
-**Windows x64 · v0.3.5**　[English guide](README.en.md) · [更新说明][release] · [SHA-256 校验][sums] · [反馈问题](https://github.com/In-Unknown/Universal-Media-Viewer/issues/new/choose) · [GPL-2.0-or-later](LICENSE)
+**Windows x64 · v0.3.7**　[English guide](README.en.md) · [更新说明][release] · [SHA-256 校验][sums] · [反馈问题](https://github.com/In-Unknown/Universal-Media-Viewer/issues/new/choose) · [GPL-2.0-or-later](LICENSE)
 
 | **[下载安装版 · EXE][setup]** | **[下载便携版 · ZIP][portable]** |
 | --- | --- |
@@ -151,10 +151,10 @@ UMV 基于 mpv。播放器核心和 UMV 对核心的修改都在仓库中，窗�
 | [`native/mpv/`](native/mpv/BUILD.md) | 核心构建环境、依赖版本和运行时验证流程。 |
 | [`release/`](release/README.md) | 打包脚本、安装向导、程序图标和发布流程。 |
 
-可以克隆仓库，或下载 [v0.3.5 源码包][source]。在 Windows 构建机上按[核心构建指南](native/mpv/BUILD.md)和[发布指南](release/README.md)准备依赖后，从仓库根目录运行：
+可以克隆仓库，或下载 [v0.3.7 源码包][source]。在 Windows 构建机上按[核心构建指南](native/mpv/BUILD.md)和[发布指南](release/README.md)准备依赖后，从仓库根目录运行：
 
 ```powershell
-python release/build_release.py --version 0.3.5
+python release/build_release.py --version 0.3.7
 ```
 
 构建中间产物在 `build/`。最终的便携 ZIP、安装 EXE、源码 ZIP 和 `SHA256SUMS.txt` 在 `release/dist/`。维护者可用 `python release/publish.py patch -m "fix(cleanup): 避免定期清理抢占窗口焦点"` 完成提交、构建、本机部署和 GitHub 发布。程序图标的 SVG 源文件及版本轮换规则见[发布指南](release/README.md)。
@@ -169,9 +169,9 @@ mpv 核心、基于第三方代码的修改和单独标注许可的文件适用�
 
 **AI 助手**　OpenAI GPT-6.2 Astra、OpenAI GPT-6 Astra 和 Anthropic Claude Opus 5.5。
 
-[setup]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.5/umv-0.3.5-windows-x64-setup.exe
-[portable]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.5/umv-0.3.5-windows-x64-portable.zip
+[setup]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.7/umv-0.3.7-windows-x64-setup.exe
+[portable]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.7/umv-0.3.7-windows-x64-portable.zip
 [latest]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/latest
-[release]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/tag/v0.3.5
-[sums]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.5/SHA256SUMS.txt
-[source]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.5/umv-0.3.5-source.zip
+[release]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/tag/v0.3.7
+[sums]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.7/SHA256SUMS.txt
+[source]: https://github.com/In-Unknown/Universal-Media-Viewer/releases/download/v0.3.7/umv-0.3.7-source.zip

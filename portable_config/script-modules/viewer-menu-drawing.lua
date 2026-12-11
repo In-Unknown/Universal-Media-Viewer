@@ -1,5 +1,14 @@
 -- The foreground is shared by every popup panel. Geometry is in physical pixels.
 local style=assert(loadfile(mp.find_config_file('script-modules/viewer-style.lua')))()
+local escaped,escaped_count={},0
+local function escape(value)
+    local cached=escaped[value]
+    if cached then return cached end
+    if escaped_count>=512 then escaped={};escaped_count=0 end
+    cached=mp.command_native({'escape-ass',value})
+    escaped[value]=cached;escaped_count=escaped_count+1
+    return cached
+end
 local function rect(a,x,y,w,h,c,alpha,r,clip)
     a:new_event();a:pos(0,0);a:an(7);a:append(string.format('{\\bord0\\shad0\\1c&H%s&\\1a&H%02X&}',c,alpha or 0))
     if clip then a:append(clip) end
@@ -10,7 +19,7 @@ local function text(a,s,x,y,size,value,color,align,clip)
     a:new_event();a:pos(x,y);a:an(align or 4)
     a:append(string.format('{\\fnSegoe UI\\fs%g\\bord0\\shad0\\1c&H%s&}',size,color or 'EEEEEE'))
     if clip then a:append(string.format('{\\clip(%g,%g,%g,%g)}',clip.x,clip.y,clip.x+clip.w,clip.y+clip.h)) end
-    a:append(mp.command_native({'escape-ass',value}))
+    a:append(escape(value))
 end
 return function(a,layout,panel,depth)
     local x,y,w,h=layout.x,layout.y,layout.w,layout.h
