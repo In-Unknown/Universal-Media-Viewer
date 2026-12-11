@@ -1,3 +1,4 @@
+local update_icon=assert(loadfile(mp.find_config_file('script-modules/viewer-update-icon.lua')))()
 local viewer_scene=assert(loadfile(mp.find_config_file('script-modules/viewer-scene.lua')))()
 -- Photos-like image chrome and independently auto-hiding video chrome.
 local assdraw,utils=require 'mp.assdraw',require 'mp.utils'
@@ -21,6 +22,8 @@ local ui,matte=mp.create_osd_overlay('ass-events'),mp.create_osd_overlay('ass-ev
 ui.z=2000;matte.z=100 -- letterbox fill must remain BELOW ModernZ (z=1000).
 local image_mode,dragging,bound,info=false,nil,false,false
 local audio_mode=false
+local update_state={}
+local function update_available() return update_state.status=='available' end
 local mouse={x=0,y=0,hover=false}
 local metadata,original={},{}
 local volume_anchor={}
@@ -185,6 +188,7 @@ local function button_at(x,y)
     local pane=drawer()
     if image_mode and pane and x>=pane.x+pane.w-48*s and x<=pane.x+pane.w and y>=pane.y and y<pane.y+pane.header then return 5 end
     if bottom>0 and y>=d.h-bottom and x>=d.w-bw then return 4 end
+    if update_available() and top_visible() and top>0 and y>=0 and y<top and x>=d.w-5*bw and x<d.w-3*bw then return 6 end
     if not top_visible() or top==0 or y>=top or y<0 or x<d.w-3*bw or x>=d.w then return nil end
     return math.min(3,math.floor((x-(d.w-3*bw))/bw)+1)
 end
@@ -273,7 +277,8 @@ local function on_left(e)
             if b==1 then mp.set_property_native('window-minimized',true)
             elseif b==2 then toggle_window_size()
             elseif b==3 then mp.commandv('quit')
-            elseif b==4 or b==5 then toggle_info() end
+            elseif b==4 or b==5 then toggle_info()
+            elseif b==6 then mp.commandv('script-message-to','viewer_update','install') end
         end
         dragging=nil
     elseif e.event=='down' then
@@ -550,8 +555,15 @@ render=function()
         local hover=mouse.hover and button_at(mouse.x,mouse.y)
         if hover and hover<=3 then rect(a,d.w-(4-hover)*bw,0,bw,top,hover==3 and '2311C4' or '383838',image_mode and 0 or 80) end
         local fs=top*.44
-        local maxchars=math.max(0,math.floor((d.w-6*bw)/(fs*.55)))
-        if maxchars>2 then label(a,d.w/2,top/2,fs,shorten(mp.get_property('filename','mpv'),maxchars)) end
+        local title_width=update_available() and (d.w-5*bw-32*s) or (d.w-6*bw)
+        local title_x=update_available() and math.max(0,(d.w-5*bw)/2) or d.w/2
+        local maxchars=math.max(0,math.floor(title_width/(fs*.55)))
+        if maxchars>2 then label(a,title_x,top/2,fs,shorten(mp.get_property('filename','mpv'),maxchars)) end
+        if update_available() then
+            if hover==6 then rect(a,d.w-5*bw,0,2*bw,top,'383838',image_mode and 0 or 80) end
+            update_icon.draw(a,d.w-4*bw-16*s,top/2,20*s,'E8C98C')
+            label(a,d.w-4*bw+10*s,top/2,18*s,'更新',5,nil,nil,'E8C98C')
+        end
         control_icon(a,d.w-2.5*bw,top/2,24*s,'window_minimize')
         control_icon(a,d.w-1.5*bw,top/2,24*s,mp.get_property_native('window-maximized') and 'window_unmaximize' or 'window_maximize')
         control_icon(a,d.w-.5*bw,top/2,24*s,'window_close')
@@ -918,3 +930,5 @@ mp.observe_property('focused','bool',function(_,focused)
 end)
 
 viewer_scene.on_target(function(d) layout_dimensions=d;update_layout();render() end)
+
+mp.observe_property('user-data/viewer/update','native',function(_,v) update_state=v or {};render() end)

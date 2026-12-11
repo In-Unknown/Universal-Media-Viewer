@@ -51,6 +51,11 @@ local function chapters()
     end
     return entries
 end
+local function update_action()
+    local value=mp.get_property_native('user-data/viewer/update',{})
+    return action(value.status=='available' and ('更新到 '..value.latest_version) or '检查更新',
+        cmd('script-message-to','viewer_update',value.status=='available' and 'install' or 'check'))
+end
 local function root()
     local photo=bool('user-data/viewer/is-image')
     if mp.get_property_native('user-data/viewer/mode')=='audio' then return {
@@ -67,7 +72,7 @@ local function root()
         action('在资源管理器中显示',cmd('script-message-to','viewer_audio','reveal')),
         action('打开媒体文件…',function() helper('open') end),
         action(bool('fullscreen') and '退出全屏' or '全屏',cmd('no-osd','cycle','fullscreen'),'F11'),
-        toggle('窗口置顶','ontop'),command('退出播放器','quit'),
+        toggle('窗口置顶','ontop'),update_action(),command('退出播放器','quit'),
     } end
     if photo then return {
         action(mp.get_property_native('user-data/viewer/image-stream',{}).active and '复制当前可见区域' or '复制图片',cmd('script-message-to','viewer_clipboard','copy-image'),'Ctrl+C'),
@@ -85,7 +90,7 @@ local function root()
         action(bool('fullscreen') and '退出全屏' or '全屏查看',cmd('no-osd','cycle','fullscreen'),'F11'),
         action('图片信息',cmd('script-message-to','viewer_ui','toggle-info'),'I'),
         toggle('窗口置顶','ontop'),
-        command('关闭窗口','quit'),
+        update_action(),command('关闭窗口','quit'),
     } end
     return {
         action(bool('pause') and '播放' or '暂停',cmd('no-osd','cycle','pause'),'空格'),
@@ -124,7 +129,7 @@ local function root()
                 if p.name~='default' and p.name~='pseudo-gui' then entries[#entries+1]=command(p['profile-desc'] or p.name,'apply-profile',p.name) end
             end;return entries
         end),
-        command('退出播放器','quit'),command('保存进度并退出','quit-watch-later'),
+        update_action(),command('退出播放器','quit'),command('保存进度并退出','quit-watch-later'),
     }
 end
 return root

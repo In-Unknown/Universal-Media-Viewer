@@ -17,14 +17,23 @@ STATE = ROOT / 'release/local-deployment.json'
 PS = Path(os.environ['SystemRoot']) / 'System32/WindowsPowerShell/v1.0/powershell.exe'
 
 
+def windows_environment():
+    environment = os.environ.copy()
+    environment['PSModulePath'] = ';'.join((
+        str(PS.parent / 'Modules'),
+        str(Path(os.environ['ProgramFiles']) / 'WindowsPowerShell/Modules'),
+    ))
+    return environment
+
+
 def powershell(script, *args):
     subprocess.run([str(PS), '-NoProfile', '-NonInteractive', '-ExecutionPolicy',
-                    'Bypass', '-File', str(script), *args], check=True, cwd=ROOT)
+                    'Bypass', '-File', str(script), *args], check=True, cwd=ROOT, env=windows_environment())
 
 
 def command(code):
     subprocess.run([str(PS), '-NoProfile', '-NonInteractive', '-Command', code],
-                   check=True, cwd=ROOT)
+                   check=True, cwd=ROOT, env=windows_environment())
 
 
 def main():
@@ -41,7 +50,7 @@ def main():
         raise ValueError('Deployment target must be a direct, unlinked child of C:/Apps')
     if not args.existing_package:
         subprocess.run([sys.executable, str(ROOT / 'release/build_release.py'),
-                        '--version', args.version, '--output', str(args.output.resolve()), '--force'], check=True, cwd=ROOT)
+                        '--version', args.version, '--output', str(args.output.resolve()), '--force'], check=True, cwd=ROOT, env=windows_environment())
     archive = args.output.resolve() / f'umv-{args.version}-windows-x64-portable.zip'
     sums = (archive.parent / 'SHA256SUMS.txt').read_text().splitlines()
     expected = next(line.split()[0] for line in sums if line.split()[-1] == archive.name)

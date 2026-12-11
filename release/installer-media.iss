@@ -81,7 +81,7 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  TempDir, Args: String;
+  TempDir, Args, ReuseDir: String;
   Code: Integer;
 begin
   Result := '';
@@ -94,15 +94,17 @@ begin
   MediaDetails.Clear;
   MediaCancel.Enabled := True;
   DeleteFile(TempDir + '\media-cancel');
-  MediaPage.Show;
+  if not WizardSilent then MediaPage.Show;
   try
     try
       ExtractTemporaryFile('ensure-media-tools.ps1');
       ExtractTemporaryFile('media-tools.json');
       ExtractTemporaryFile('media-download.ps1');
+      ReuseDir := ExpandConstant('{param:UMVREUSEMEDIA|}');
+      if ReuseDir = '' then ReuseDir := ExpandConstant('{app}\portable_config\windows\ffmpeg');
       Args := '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' +
         TempDir + '\ensure-media-tools.ps1" -SetupOutput -InstallDirectory "' + TempDir +
-        '\verified-media" -ReuseDirectory "' + ExpandConstant('{app}\portable_config\windows\ffmpeg') +
+        '\verified-media" -ReuseDirectory "' + ReuseDir +
         '" -CancelFile "' + TempDir + '\media-cancel"';
       if not ExecAndLogOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
         Args, TempDir, SW_HIDE, ewWaitUntilTerminated, Code, @MediaOutput) then

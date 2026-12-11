@@ -45,6 +45,10 @@ def tracked_paths() -> set[PurePosixPath]:
     # Include the release recipe in a local build before its first commit.
     paths.update(PurePosixPath("release") / name for name in
                  ("build_release.py", "installer.iss", "README.md", "languages/ChineseSimplified.isl"))
+    paths.update(PurePosixPath(name) for name in (
+        "native/updater/Updater.cs", "native/updater/build.py", "native/updater/test_updater.py",
+        "portable_config/scripts/viewer-update.lua", "portable_config/windows/uninstall-portable.ps1",
+        "portable_config/icons/update-download.svg", "portable_config/script-modules/viewer-update-icon.lua"))
     return paths
 
 
@@ -179,7 +183,11 @@ def verified_vector_runtime() -> set[PurePosixPath]:
 
 def validate_runtime(paths: set[PurePosixPath]) -> None:
     required = {
-        PurePosixPath("umv.exe"), PurePosixPath("portable_config/icons/app.ico"),
+        PurePosixPath("umv.exe"), PurePosixPath("umv-updater.exe"), PurePosixPath("portable_config/icons/app.ico"),
+        PurePosixPath("portable_config/scripts/viewer-update.lua"),
+        PurePosixPath("portable_config/icons/update-download.svg"),
+        PurePosixPath("portable_config/script-modules/viewer-update-icon.lua"),
+        PurePosixPath("portable_config/windows/uninstall-portable.ps1"),
         PurePosixPath("portable_config/mpv.conf"),
         PurePosixPath("portable_config/scripts/viewer-dependencies.lua"),
         PurePosixPath("portable_config/scripts/viewer-association-maintenance.lua"),
@@ -477,6 +485,7 @@ def main() -> None:
         parser.error("Commit all source changes before uploading a release")
     # Full-config core checks load the popup DLL from build/runtime.
     build_popup()
+    subprocess.run([sys.executable, str(ROOT / "native/updater/build.py")], check=True, cwd=ROOT)
     prepare_native_runtime()
     print("Native provenance:", validate_native_build())
     validate_powershell_scripts()
@@ -495,7 +504,7 @@ def main() -> None:
     tracked.update((POPUP.with_suffix(".c"), POPUP.with_name("viewer-menu-drawing.lua")))
     runtime = {path for path in tracked if runtime_path(path)}
     runtime.update(PurePosixPath(file.name) for file in RUNTIME.glob("*.dll") if file.is_file())
-    runtime.update((PurePosixPath("umv.exe"), PurePosixPath("umv-standby.exe"), POPUP))
+    runtime.update((PurePosixPath("umv.exe"), PurePosixPath("umv-standby.exe"), PurePosixPath("umv-updater.exe"), POPUP))
     runtime.update(verified_media_tools())
     runtime.update(verified_document_runtime())
     runtime.update(verified_vector_runtime())
@@ -517,6 +526,8 @@ def main() -> None:
         stage_files(installer_stage, installer_runtime, version, commit, clean)
         # The wizard installs the same runtime, including the two externally verified binaries.
         shutil.copyfile(runtime_stage / "RELEASE-MANIFEST.json", installer_stage / "RELEASE-MANIFEST.json")
+        (runtime_stage / "INSTALLATION.json").write_text('{"kind":"portable"}\n', encoding="utf-8")
+        (installer_stage / "INSTALLATION.json").write_text('{"kind":"installer"}\n', encoding="utf-8")
         stage_files(source_stage, source, version, commit, clean)
         make_zip(runtime_stage, portable, f"umv-{version}", epoch)
         make_zip(source_stage, source_zip, f"umv-{version}-source", epoch)

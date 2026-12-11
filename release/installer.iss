@@ -43,6 +43,9 @@ Name: "chinesesimp"; MessagesFile: "languages\ChineseSimplified.isl"
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "installer-register.ps1"; Flags: dontcopy
 
+[UninstallDelete]
+Type: files; Name: "{app}\INSTALLATION.ini"
+
 [Icons]
 Name: "{autoprograms}\通用媒体视听器"; Filename: "{app}\umv.exe"; IconFilename: "{app}\portable_config\icons\app.ico"
 
@@ -53,6 +56,19 @@ Name: "maintainassociations"; Description: "持续维护 UMV 支持的媒体格�
 #include "installer-uninstall.iss"
 
 [Code]
+procedure SaveInstallationOptions;
+var
+  Options: String;
+begin
+  Options := ExpandConstant('{app}\INSTALLATION.ini');
+  if not SetIniString('Setup', 'Lang', ActiveLanguage, Options) or
+     not SetIniString('Setup', 'Dir', ExpandConstant('{app}'), Options) or
+     not SetIniString('Setup', 'Group', WizardGroupValue, Options) or
+     not SetIniString('Setup', 'Tasks', WizardSelectedTasks(False), Options) or
+     not SetIniString('Setup', 'NoIcons', IntToStr(Ord(WizardNoIcons)), Options) then
+    RaiseException('无法保存更新所需的安装选项。');
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
@@ -62,6 +78,7 @@ var
 begin
   if CurStep <> ssPostInstall then
     Exit;
+  SaveInstallationOptions;
   WizardForm.StatusLabel.Caption := '正在注册文件关联和缩略图…';
   Shell := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
   ExtractTemporaryFile('installer-register.ps1');
@@ -83,7 +100,7 @@ begin
       ExpandConstant('{app}\portable_config\windows\install-association-guard.ps1') + '"';
     if not ExecAsOriginalUser(Shell, Parameters, '', SW_HIDE, ewWaitUntilTerminated, ResultCode) then
       RaiseException('无法以当前登录用户身份启动文件关联维护程序。');
-    if ResultCode <> 0 then
+    if (ResultCode <> 0) and not WizardSilent then
       MsgBox('文件关联维护未能完成。请查看安装目录 portable_config\cache\associations\association-status.json；Windows 可能拒绝更改受保护的默认应用，此时请在系统“默认应用”中选择通用媒体视听器。', mbError, MB_OK);
   end else begin
     if not SaveStringToFile(ExpandConstant('{app}\portable_config\windows\installation-mode.flag'), 'disabled', False) then

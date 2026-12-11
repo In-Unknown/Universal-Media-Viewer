@@ -1,3 +1,4 @@
+local update_icon=assert(loadfile(mp.find_config_file('script-modules/viewer-update-icon.lua')))()
 local viewer_scene=assert(loadfile(mp.find_config_file('script-modules/viewer-scene.lua')))()
 -- Independent audio scene. Shared contracts: viewer/mode, native window actions,
 -- clipboard and Chinese toasts. Image/video rendering stays in viewer-ui.lua.
@@ -622,6 +623,12 @@ local function draw_controls(a,w,h,s,bottom)
     button(a,viewprop('window-maximized') and 'restore' or 'max',w-74*s,38*s,18*s,window.toggle_size,s)
     button(a,'close',w-38*s,38*s,18*s,function() mp.commandv('quit') end,s)
     button(a,'fullscreen',w-146*s,38*s,18*s,function() mp.commandv('no-osd','cycle','fullscreen') end,s)
+    if mp.get_property_native('user-data/viewer/update',{}).status=='available' and w>320*s then
+        local b=add('update',w-254*s,20*s,82*s,36*s,function() mp.commandv('script-message-to','viewer_update','install') end)
+        feedback(a,b,false)
+        update_icon.draw(a,w-229*s,38*s,20*s,'E8C98C')
+        text(a,w-203*s,38*s,18*s,'更新','E8C98C',5)
+    end
     local base=h-bottom;local inset=40*s;layout.base=base;rect(a,0,base,w,bottom,theme.footer)
     add('seek',0,base-8*s,w,18*s)
     local by=base+bottom*.55;local compact=w<760*s
@@ -1079,3 +1086,5 @@ end)
 mp.register_event('shutdown',function() search_edit.hide();native.restore() end)
 
 viewer_scene.on_target(function(d) dimensions=d;dirty=true end)
+
+mp.observe_property('user-data/viewer/update','native',function() dirty=true end)

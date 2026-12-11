@@ -77,3 +77,13 @@ Git 历史仍包含早期提交的运行时二进制。`.gitattributes` 为 Git 
 ## 核心直接开发
 
 完整核心源码纳入 `src/core/`；核心 EXE/DLL 只在忽略的 `build/` 和发布包。打包核对当前源码与编译清单一致。`deploy-runtime.py` 仅暂存到 `build/runtime/`，不再修改源码配置或安装目录。
+
+## 客户端更新
+
+两种发行包都携带独立的 `umv-updater.exe`。每次窗口启动异步调用 `--check <安装目录>`，复用 15 分钟内的成功结果；菜单“检查更新”使用 `--check-fresh`。返回 JSON 包含 `status`、`current_version`、`latest_version`、`package_kind`、`download_url`、`release_url`、`sha256` 和 `bytes`。公开 Release 查询无需 Git、账号或令牌。只选择正式版本中同架构、同发行类型的附件，不将较新的本机版本降级。
+
+点击更新调用 `--update <安装目录>`，复制独立程序到唯一的 `%TEMP%\umv-update-*` 目录，保留原权限的接管进程，再按需要请求系统提权。工作进程重新检查发布信息并下载完整包、校验 SHA-256；完成后关闭本安装的进程，建立恢复副本，调用原卸载入口并清理残留。便携版解压、注册并恢复关联维护选项；安装版以静默参数和 `INSTALLATION.ini` 中的选项重装到原路径。使用恢复副本中的媒体工具作为安装器的校验复用源。成功后由原权限的接管进程启动新版，等待更新进程退出后清理临时文件。失败时恢复副本、已下载文件和日志留在临时目录。
+
+安装类型由 `INSTALLATION.json` 标识。安装器在安装完成时保存路径、语言、程序组、图标和任务选项。新增安装选项时同步扩充保存字段和更新回归测试。客户端正常更新会清空旧版设置、播放记录和缓存，仅恢复安装选择。
+
+更新程序使用 Windows 自带 .NET Framework 编译器构建，输出在 `build/runtime/`，统一打包入口自动编译。开发验证运行 `python native/updater/test_updater.py`；测试使用合成发布数据和独立 Inno AppId，不修改实际媒体关联。
